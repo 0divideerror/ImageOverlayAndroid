@@ -145,9 +145,20 @@ class CropPreview(context: Context) : View(context) {
         paint.style=Paint.Style.FILL
         if(pages.count>1) {
             val edges=listOf(0f)+pages.cuts+1f
+            val (pageTop,pageBottom)=pages.normalizedBounds()
             paint.color=0x40335E55
-            canvas.drawRect(frame.left,frame.top+frame.height()*edges[pages.index],frame.right,
-                frame.top+frame.height()*edges[pages.index+1],paint)
+            canvas.drawRect(frame.left,frame.top+frame.height()*pageTop,frame.right,
+                frame.top+frame.height()*pageBottom,paint)
+            if(pages.overlapPercent>0) for(i in pages.cuts.indices) {
+                val (top,bottom)=pages.overlapBand(i)
+                val y1=frame.top+frame.height()*top
+                val y2=frame.top+frame.height()*bottom
+                paint.color=0x80E8B94F.toInt()
+                canvas.drawRect(frame.left,y1,frame.right,y2,paint)
+                paint.color=0xFFAE7419.toInt(); paint.strokeWidth=dp(1).toFloat()
+                canvas.drawLine(frame.left,y1,frame.right,y1,paint)
+                canvas.drawLine(frame.left,y2,frame.right,y2,paint)
+            }
             for(cut in pages.cuts) {
                 val y=frame.top+frame.height()*cut
                 paint.color=Color.WHITE; paint.strokeWidth=dp(5).toFloat()

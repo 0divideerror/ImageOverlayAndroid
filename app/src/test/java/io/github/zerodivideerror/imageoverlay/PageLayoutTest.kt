@@ -71,4 +71,39 @@ class PageLayoutTest {
             assertThrows(IllegalArgumentException::class.java) { regionSample(values.first,values.second,values.third) }
         }
     }
+    @Test fun overlapSharesSamePixelsBetweenAdjacentPages() {
+        val pages=PageLayout.even(2).withOverlap(20)
+        assertArrayEquals(intArrayOf(0,0,200,550),pages.bounds(Crop(),200,1000))
+        assertArrayEquals(intArrayOf(0,450,200,1000),pages.withIndex(1).bounds(Crop(),200,1000))
+        val band=pages.overlapBand(0)
+        assertEquals(.45f,band.first,.00001f)
+        assertEquals(.55f,band.second,.00001f)
+        assertEquals(band.second,pages.normalizedBounds().second,.00001f)
+        assertEquals(band.first,pages.withIndex(1).normalizedBounds().first,.00001f)
+    }
+    @Test fun unequalPagesUseShorterPageAtEachBoundary() {
+        val pages=PageLayout.even(3).moveCut(0,.2f).moveCut(1,.75f).withOverlap(40)
+        assertArrayEquals(intArrayOf(0,0,200,240),pages.bounds(Crop(),200,1000))
+        assertArrayEquals(intArrayOf(0,160,200,800),pages.withIndex(1).bounds(Crop(),200,1000))
+        assertArrayEquals(intArrayOf(0,700,200,1000),pages.withIndex(2).bounds(Crop(),200,1000))
+        assertEquals(pages.withIndex(2),PageLayout.decode(pages.encode(),2,40))
+    }
+    @Test fun overlapClampsAndKeepsEveryRegionInsideCrop() {
+        assertEquals(0,PageLayout.even(2).withOverlap(-1).overlapPercent)
+        assertEquals(PageLayout.MAX_OVERLAP,PageLayout.even(2).withOverlap(999).overlapPercent)
+        assertEquals(0,PageLayout.decode(".5",0,-1).overlapPercent)
+        assertEquals(PageLayout.MAX_OVERLAP,PageLayout.decode(".5",0,999).overlapPercent)
+        for(h in listOf(1,5,16,17,100,1001)) for(n in 1..16) {
+            val crop=Crop(.1f,.13f,.1f,.07f)
+            val b=crop.bounds(20,h)
+            val pages=PageLayout.even(n).withOverlap(50)
+            var end=b[1]
+            for(j in 0 until n) {
+                val p=pages.withIndex(j).bounds(crop,20,h)
+                assertTrue(p[1]>=b[1] && p[1]<=end && p[3]<=b[3] && p[3]>p[1])
+                end=p[3]
+            }
+            assertEquals(b[3],end)
+        }
+    }
 }

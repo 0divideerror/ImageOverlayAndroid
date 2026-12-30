@@ -143,7 +143,7 @@ class SelectionTest {
         val prefs=Preferences()
         val state=OverlayState(prefs.prefs){}
         state.selectImage("content://image/1")
-        val layout=PageLayout.even(3).moveCut(0,.2f).withIndex(2)
+        val layout=PageLayout.even(3).moveCut(0,.2f).withIndex(2).withOverlap(25)
         state.pages=layout
         assertEquals(layout,OverlayState(prefs.prefs){}.pages)
         state.selectImage("content://image/1")
@@ -151,5 +151,67 @@ class SelectionTest {
         state.pages=layout
         state.clearSelection()
         assertEquals(PageLayout.even(1),state.pages)
+    }
+    @Test fun namedSetsRestoreCropPageOverlapAndImage() {
+        val storage=Preferences()
+        val state=OverlayState(storage.prefs){}
+        assertFalse(state.saveSet("missing"))
+        state.selectImage("content://image/1")
+        val crop=Crop(.2f,.1f,.15f,.05f)
+        val pages=PageLayout.even(3).moveCut(0,.2f).withIndex(2).withOverlap(30)
+        state.crop=crop; state.pages=pages
+        assertFalse(state.saveSet("   "))
+        assertFalse(state.saveSet("x".repeat(81)))
+        assertTrue(state.saveSet("  周回 | 1 😀  "))
+        val reopened=OverlayState(storage.prefs){}
+        assertEquals(listOf(SavedSet("周回 | 1 😀","content://image/1",crop,pages)),reopened.savedSets)
+        reopened.selectImage("content://image/2")
+        reopened.opacity=.5f
+        val previous=reopened.selection
+        assertFalse(reopened.restoreSet("unknown"))
+        assertTrue(reopened.restoreSet("周回 | 1 😀"))
+        assertEquals("content://image/1",reopened.uri)
+        assertEquals(crop,reopened.crop)
+        assertEquals(pages,reopened.pages)
+        assertEquals(.5f,reopened.opacity,.001f)
+        assertNotEquals(previous,reopened.selection)
+    }
+    @Test fun sharedUriPermissionSurvivesUntilLastReferenceIsRemoved() {
+        val released=mutableListOf<String>()
+        val state=OverlayState(Preferences().prefs) { released.add(it) }
+        state.selectImage("content://image/1")
+        assertTrue(state.saveSet("one"))
+        assertTrue(state.saveSet("two"))
+        assertTrue(state.clearSelection())
+        assertTrue(released.isEmpty())
+        assertTrue(state.deleteSet("one"))
+        assertTrue(released.isEmpty())
+        assertTrue(state.restoreSet("two"))
+        assertTrue(state.deleteSet("two"))
+        assertTrue(released.isEmpty())
+        assertFalse(state.deleteSet("two"))
+        assertTrue(state.clearSelection())
+        assertEquals(listOf("content://image/1"),released)
+    }
+    @Test fun overwriteReleasesOnlyUnreferencedUri() {
+        val released=mutableListOf<String>()
+        val state=OverlayState(Preferences().prefs){released.add(it)}
+        state.selectImage("content://image/1"); state.saveSet("set")
+        state.selectImage("content://image/2")
+        assertTrue(released.isEmpty())
+        state.saveSet("set")
+        assertEquals(listOf("content://image/1"),released)
+        assertEquals("content://image/2",state.savedSets.single().uri)
+        state.selectImage("content://image/3")
+        assertEquals(1,released.size)
+        state.deleteSet("set")
+        assertEquals(listOf("content://image/1","content://image/2"),released)
+    }
+    @Test fun malformedSetRecordsAreSkippedWithoutHarmingValidOne() {
+        val set=SavedSet("名前|\n2","content://image/a|b",Crop(),PageLayout.even(2).withOverlap(50))
+        val valid=SavedSetCodec.encode(listOf(set))
+        val broken=listOf("wrong","v1|!|!",valid.replace("v1|","v2|"),valid.replace("|0.0|","|NaN|"))
+        assertEquals(listOf(set),SavedSetCodec.decode((broken+valid+valid).joinToString("\n")))
+        assertTrue(SavedSetCodec.decode("").isEmpty())
     }
 }

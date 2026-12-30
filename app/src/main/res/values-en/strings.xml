@@ -65,4 +65,21 @@
         <item quantity="one">%d page</item>
         <item quantity="other">%d pages</item>
     </plurals>
+    <string name="page_overlap">Page overlap</string>
+    <string name="page_overlap_value">Page overlap: %1$d%%</string>
+    <string name="page_overlap_help">Overlap both sides of each divider based on the shorter adjacent page. The yellow area appears on both pages.</string>
+    <string name="my_sets">My sets</string>
+    <string name="save_current_set">Save current set</string>
+    <string name="no_sets">No saved sets yet.</string>
+    <string name="set_name">Set name</string>
+    <string name="set_name_required">Enter a set name</string>
+    <string name="save">Save</string>
+    <string name="set_saved">Set saved</string>
+    <string name="set_save_error">Could not save set. Check the image.</string>
+    <string name="overwrite_set">Overwrite %1$s?</string>
+    <string name="load_set">Load</string>
+    <string name="delete_set">Delete</string>
+    <string name="set_actions_help">Restore the saved image, crop and page layout.</string>
+    <string name="confirm_delete_set">Delete %1$s? The original image will not be deleted.</string>
+    <string name="set_missing">Saved set not found</string>
 </resources>

@@ -35,6 +35,29 @@ def bounds(attr, value):
         time.sleep(1)
     raise RuntimeError(f"UI element not found: {value}")
 
+def toggle_bounds(name, text, enabled=True):
+    for _ in range(10):
+        shell("uiautomator dump /sdcard/window.xml")
+        root = ET.fromstring(shell("cat /sdcard/window.xml"))
+        for node in root.iter("node"):
+            if (node.get("resource-id", "").endswith(":id/overlay_toggle_" + name)
+                and node.get("text") == text and node.get("enabled") == str(enabled).lower()):
+                return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
+        time.sleep(.5)
+    raise AssertionError(f"{name} toggle did not show {text} (enabled={enabled})")
+
+def tap_bounds(rect):
+    l,t,r,b=rect
+    tap((l+r)/2,(t+b)/2)
+
+def scroll_bottom():
+    for _ in range(4):
+        swipe(24,1250,24,350)
+
+def scroll_top():
+    for _ in range(4):
+        swipe(24,350,24,1250)
+
 def press(text):
     l, t, r, b = bounds("text", text)
     tap((l+r)/2, (t+b)/2)
@@ -238,19 +261,61 @@ for _ in range(4):
     time.sleep(.5)
 print("MEMORY AFTER\n" + shell(f"dumpsys meminfo {PKG}").decode())
 
+# Start from the lower toggle, then stop from the upper toggle. Both reflect the same service.
+seed_selection()
+toggle_bounds("top","オーバーレイ表示")
+scroll_bottom()
+tap_bounds(toggle_bounds("bottom","オーバーレイ表示"))
+toggle_bounds("bottom","表示を終了")
+scroll_top()
+tap_bounds(toggle_bounds("top","表示を終了"))
+toggle_bounds("top","オーバーレイ表示")
+scroll_bottom()
+toggle_bounds("bottom","オーバーレイ表示")
+scroll_top()
+print("PASS: upper and lower overlay toggles stay synchronized")
+
 # Change the app language from its own UI and verify persistence across launch.
-for _ in range(4):
-    swipe(360,1250,360,350)
-press("言語 / Language：日本語")
+tap_bounds(bounds("content-desc","言語 / Language：日本語"))
 press("English")
 bounds("text", "Change image")
 shell(f"am force-stop {PKG}")
 shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
 bounds("text", "Change image")
 bounds("content-desc", "Image crop preview")
-for _ in range(4):
-    swipe(360,1250,360,350)
-press("Language / 言語: English")
+tap_bounds(bounds("content-desc","Language / 言語: English"))
 press("日本語")
 bounds("text","画像を変更")
 print("PASS: in-app language switching and persistence")
+
+# Save a named set, clear the selection, and restore the source and page overlap.
+seed_selection()
+tap_bounds(bounds("content-desc","ページ数を増やす"))
+l,t,r,b=bounds("content-desc","ページの重なり")
+tap(l+(r-l)*.65,(t+b)/2)
+time.sleep(.5)
+saved_page_settings=pref_values()
+assert int(saved_page_settings.get("pageOverlap",0))>0
+press("マイセット")
+press("現在の設定を保存")
+shell("input text DemoSet")
+press("保存")
+time.sleep(.5)
+assert "savedSets" in pref_values()
+tap_bounds(bounds("content-desc","画像の選択を解除"))
+assert_no_selection()
+press("マイセット")
+press("DemoSet")
+press("読み込み")
+bounds("text","画像を選択しました")
+restored=pref_values()
+for key in ("uri","pageCuts","pageOverlap","pageIndex"):
+    assert restored[key]==saved_page_settings[key],key
+press("マイセット")
+press("DemoSet")
+press("削除")
+press("削除")
+shell("input keyevent KEYCODE_BACK")
+assert pref_values()["uri"]==saved_page_settings["uri"]
+assert not pref_values().get("savedSets")
+print("PASS: saved set restores source, page layout and overlap, and deletion preserves active selection")

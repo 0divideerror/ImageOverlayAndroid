@@ -62,28 +62,65 @@ class OverlayState internal constructor(
     val selection: ImageSelection? get() = uri?.let { ImageSelection(it, prefs.getLong("revision", 0L)) }
     private fun resetImageSettings(edit: SharedPreferences.Editor): SharedPreferences.Editor =
         edit.remove("left").remove("top").remove("right").remove("bottom")
-            .remove("x").remove("y").remove("width").remove("height").remove("pageCuts").remove("pageIndex")
-    fun selectImage(uri: String) {
-        val old = this.uri
-        resetImageSettings(prefs.edit().putString("uri", uri).putLong("revision", prefs.getLong("revision", 0L)+1)).apply()
-        if (old != null && old != uri) runCatching { releasePermission(old) }
+            .remove("x").remove("y").remove("width").remove("height").remove("pageCuts").remove("pageIndex").remove("pageOverlap")
+    private fun releaseIfUnused(uri: String) {
+        if(this.uri!=uri && savedSets.none { it.uri==uri }) runCatching { releasePermission(uri) }
     }
+    private fun putCrop(edit: SharedPreferences.Editor,crop: Crop): SharedPreferences.Editor {
+        val c=crop.normalized()
+        return edit.putFloat("left",c.left).putFloat("top",c.top).putFloat("right",c.right).putFloat("bottom",c.bottom)
+    }
+    private fun putPages(edit: SharedPreferences.Editor,pages: PageLayout): SharedPreferences.Editor =
+        edit.putString("pageCuts",pages.encode()).putInt("pageIndex",pages.index).putInt("pageOverlap",pages.overlapPercent)
+    private fun applySelection(uri: String,crop: Crop=Crop(),pages: PageLayout=PageLayout.even(1)) {
+        val old=this.uri
+        val edit=resetImageSettings(prefs.edit().putString("uri",uri).putLong("revision",prefs.getLong("revision",0L)+1))
+        putPages(putCrop(edit,crop),pages).apply()
+        if(old!=null) releaseIfUnused(old)
+    }
+    fun selectImage(uri: String) = applySelection(uri)
     /** Forget a selection without modifying or deleting the original image. */
     fun clearSelection(expected: ImageSelection? = selection): Boolean {
         if (expected == null || selection != expected) return false
         resetImageSettings(prefs.edit().remove("uri")).apply()
-        runCatching { releasePermission(expected.uri) }
+        releaseIfUnused(expected.uri)
+        return true
+    }
+
+    internal val savedSets: List<SavedSet>
+        get()=SavedSetCodec.decode(prefs.getString("savedSets","") ?: "")
+    internal fun saveSet(name: String): Boolean {
+        val clean=name.trim()
+        val selected=uri ?: return false
+        if(clean.isEmpty() || clean.length>SavedSetCodec.MAX_NAME_LENGTH) return false
+        val existing=savedSets
+        val old=existing.firstOrNull { it.name==clean }
+        val next=SavedSet(clean,selected,crop,pages)
+        prefs.edit().putString("savedSets",SavedSetCodec.encode(existing.filterNot { it.name==clean }+next)).apply()
+        old?.let { releaseIfUnused(it.uri) }
+        return true
+    }
+    internal fun restoreSet(name: String): Boolean {
+        val set=savedSets.firstOrNull { it.name==name } ?: return false
+        applySelection(set.uri,set.crop,set.pages)
+        return true
+    }
+    internal fun deleteSet(name: String): Boolean {
+        val existing=savedSets
+        val set=existing.firstOrNull { it.name==name } ?: return false
+        prefs.edit().putString("savedSets",SavedSetCodec.encode(existing.filterNot { it.name==name })).apply()
+        releaseIfUnused(set.uri)
         return true
     }
     var pages: PageLayout
-        get() = PageLayout.decode(prefs.getString("pageCuts","") ?: "",prefs.getInt("pageIndex",0))
-        set(value) { prefs.edit().putString("pageCuts",value.encode()).putInt("pageIndex",value.index).apply() }
+        get() = PageLayout.decode(prefs.getString("pageCuts","") ?: "",prefs.getInt("pageIndex",0),prefs.getInt("pageOverlap",0))
+        set(value) { putPages(prefs.edit(),value).apply() }
     var opacity: Float
         get() = prefs.getFloat("opacity", 1f)
         set(value) { prefs.edit().putFloat("opacity", value.coerceIn(.1f,1f)).apply() }
     var crop: Crop
         get() = Crop(prefs.getFloat("left",0f),prefs.getFloat("top",0f),prefs.getFloat("right",0f),prefs.getFloat("bottom",0f)).normalized()
-        set(value) { val c=value.normalized(); prefs.edit().putFloat("left",c.left).putFloat("top",c.top).putFloat("right",c.right).putFloat("bottom",c.bottom).apply() }
+        set(value) { putCrop(prefs.edit(),value).apply() }
     var passThrough: Boolean
         get() = prefs.getBoolean("pass",false)
         set(value) { prefs.edit().putBoolean("pass",value).apply() }

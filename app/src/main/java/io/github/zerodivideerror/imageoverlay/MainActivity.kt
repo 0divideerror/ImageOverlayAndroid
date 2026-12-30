@@ -23,10 +23,14 @@ class MainActivity : Activity() {
     private lateinit var resetCrop: ImageButton
     private lateinit var selectionActions: LinearLayout
     private lateinit var overlayToggle: Button
+    private lateinit var bottomOverlayToggle: Button
     private var startRequested=false
     private lateinit var pageMinus: Button
     private lateinit var pagePlus: Button
     private lateinit var pageCount: TextView
+    private lateinit var overlapControls: LinearLayout
+    private lateinit var overlapValue: TextView
+    private lateinit var overlapSeek: SeekBar
     private lateinit var zoomValue: TextView
     private lateinit var zoomMinus: Button
     private lateinit var zoomPlus: Button
@@ -67,7 +71,20 @@ class MainActivity : Activity() {
             v.setPadding(bars.left,bars.top,bars.right,bars.bottom); insets
         }
         setContentView(scroll)
-        body.addView(label(getString(R.string.app_name),30,true))
+        val heading=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        heading.addView(label(getString(R.string.app_name),30,true),LinearLayout.LayoutParams(0,-2,1f))
+        val languageButton=ImageButton(this).apply {
+            background=rounded(0xFFE4EBE4.toInt(),12)
+            setImageResource(R.drawable.ic_language)
+            setColorFilter(green)
+            setPadding(dp(12),dp(12),dp(12),dp(12))
+            scaleType=ImageView.ScaleType.FIT_CENTER
+            contentDescription=getString(R.string.language_current,languageName(AppLanguage.choice(this@MainActivity)))
+            tooltipText=contentDescription
+            setOnClickListener { chooseLanguage() }
+        }
+        heading.addView(languageButton,LinearLayout.LayoutParams(dp(48),dp(48)).apply { leftMargin=dp(8) })
+        body.addView(heading)
         body.addView(label(getString(R.string.description),14))
         status=label("",13)
         body.addView(status,spacing(-1,-2,12))
@@ -76,7 +93,7 @@ class MainActivity : Activity() {
                 .onFailure { setStatus(R.string.app_info_error) }
         }
         body.addView(permissionHelp,spacing(-1,dp(48),6))
-        overlayToggle=button(getString(R.string.show_overlay),true) { toggleOverlay() }
+        overlayToggle=button(getString(R.string.show_overlay),true) { toggleOverlay() }.apply { id=R.id.overlay_toggle_top }
         body.addView(overlayToggle,spacing(-1,dp(56),8))
         preview=CropPreview(this).apply {
             background=rounded(0xFFE5EAE5.toInt(),16); clipToOutline=true
@@ -93,6 +110,7 @@ class MainActivity : Activity() {
         resetCrop=warningIcon(R.drawable.ic_reset_crop,R.string.reset_crop) { state.crop=Crop(); updatePreview(); refreshOverlay() }
         for(icon in listOf(clearImage,resetCrop)) selectionActions.addView(icon,LinearLayout.LayoutParams(dp(48),dp(48)).apply { leftMargin=dp(8) })
         body.addView(selectionActions,spacing(-1,dp(48),6))
+        body.addView(button(getString(R.string.my_sets),false) { showMySets() },spacing(-1,dp(48),8))
         val zoomRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         zoomValue=label(getString(R.string.zoom_percent,100),13,true).apply { gravity=Gravity.CENTER_VERTICAL }
         zoomMinus=button("−",false) { preview.zoomBy(1f/1.5f) }.apply { contentDescription=getString(R.string.zoom_out) }
@@ -113,6 +131,21 @@ class MainActivity : Activity() {
         paging.addView(pagePlus,LinearLayout.LayoutParams(dp(48),dp(44)))
         body.addView(paging,spacing(-1,dp(48),8))
         body.addView(label(getString(R.string.pages_help),13),spacing(-1,-2,4))
+        overlapControls=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        overlapValue=label("",14,true)
+        overlapControls.addView(overlapValue)
+        overlapSeek=SeekBar(this).apply {
+            max=PageLayout.MAX_OVERLAP
+            contentDescription=getString(R.string.page_overlap)
+            progress=state.pages.overlapPercent
+        }
+        overlapControls.addView(overlapSeek)
+        overlapControls.addView(label(getString(R.string.page_overlap_help),13))
+        overlapSeek.setOnSeekBarChangeListener(onSeek({ progress ->
+            state.pages=state.pages.withOverlap(progress)
+            updatePreview()
+        }, { refreshOverlay() }))
+        body.addView(overlapControls,spacing(-1,-2,10))
         body.addView(label(getString(R.string.opacity),18,true),spacing(-1,-2,20))
         opacityValue=label("",14)
         body.addView(opacityValue)
@@ -125,10 +158,78 @@ class MainActivity : Activity() {
         }
         body.addView(pass,spacing(-1,dp(50),8))
         body.addView(label(getString(R.string.touch_through_help),13))
+        bottomOverlayToggle=button(getString(R.string.show_overlay),true) { toggleOverlay() }.apply { id=R.id.overlay_toggle_bottom }
+        body.addView(bottomOverlayToggle,spacing(-1,dp(56),16))
         body.addView(button(getString(R.string.reset_position),false) { state.geometry=null; refreshOverlay(); Toast.makeText(this,getString(R.string.position_reset),Toast.LENGTH_SHORT).show() },spacing(-1,dp(48),8))
         body.addView(label(getString(R.string.overlay_help),13),spacing(-1,-2,14))
-        body.addView(button(getString(R.string.language_current,languageName(AppLanguage.choice(this))),false) { chooseLanguage() },spacing(-1,dp(52),24))
         updatePreview()
+    }
+    private fun showMySets() {
+        val sets=state.savedSets.sortedBy { it.name.lowercase() }
+        val builder=android.app.AlertDialog.Builder(this).setTitle(R.string.my_sets)
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(R.string.save_current_set) { _,_ -> nameCurrentSet() }
+        if(sets.isEmpty()) builder.setMessage(R.string.no_sets)
+        else builder.setItems(sets.map { it.name }.toTypedArray()) { _,index -> setActions(sets[index]) }
+        val dialog=builder.show()
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).isEnabled=state.uri!=null && bitmapSelection==state.selection && bitmap!=null
+    }
+    private fun nameCurrentSet() {
+        val field=EditText(this).apply {
+            hint=getString(R.string.set_name)
+            isSingleLine=true
+            filters=arrayOf(android.text.InputFilter.LengthFilter(SavedSetCodec.MAX_NAME_LENGTH))
+        }
+        val container=FrameLayout(this).apply {
+            setPadding(dp(24),dp(6),dp(24),0)
+            addView(field,FrameLayout.LayoutParams(-1,-2))
+        }
+        val dialog=android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.save_current_set).setView(container)
+            .setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.save,null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name=field.text.toString().trim()
+                if(name.isEmpty()) { field.error=getString(R.string.set_name_required); return@setOnClickListener }
+                if(state.savedSets.any { it.name==name }) {
+                    android.app.AlertDialog.Builder(this)
+                        .setMessage(getString(R.string.overwrite_set,name))
+                        .setNegativeButton(android.R.string.cancel,null)
+                        .setPositiveButton(R.string.save) { _,_ -> if(saveNamedSet(name)) dialog.dismiss() }
+                        .show()
+                } else if(saveNamedSet(name)) dialog.dismiss()
+            }
+        }
+        field.requestFocus()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.show()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    }
+    private fun saveNamedSet(name: String): Boolean {
+        val saved=state.uri!=null && bitmap!=null && bitmapSelection==state.selection && state.saveSet(name)
+        Toast.makeText(this,getString(if(saved) R.string.set_saved else R.string.set_save_error),Toast.LENGTH_SHORT).show()
+        return saved
+    }
+    private fun setActions(set: SavedSet) {
+        android.app.AlertDialog.Builder(this).setTitle(set.name)
+            .setMessage(R.string.set_actions_help)
+            .setPositiveButton(R.string.load_set) { _,_ ->
+                if(state.restoreSet(set.name)) {
+                    discardPreview()
+                    loadPreview()
+                } else setStatus(R.string.set_missing)
+            }
+            .setNeutralButton(R.string.delete_set) { _,_ ->
+                android.app.AlertDialog.Builder(this)
+                    .setMessage(getString(R.string.confirm_delete_set,set.name))
+                    .setNegativeButton(android.R.string.cancel,null)
+                    .setPositiveButton(R.string.delete_set) { _,_ ->
+                        state.deleteSet(set.name)
+                        showMySets()
+                    }.show()
+            }
+            .setNegativeButton(android.R.string.cancel,null)
+            .show()
     }
     private fun languageName(choice: LanguageChoice): String = getString(when(choice) {
         LanguageChoice.SYSTEM -> R.string.language_system
@@ -203,12 +304,15 @@ class MainActivity : Activity() {
         } else requestShow()
     }
     private fun updateOverlayToggle() {
-        if(!::overlayToggle.isInitialized) return
+        if(!::overlayToggle.isInitialized || !::bottomOverlayToggle.isInitialized) return
         val active=OverlayService.running || pendingShow || startRequested
-        overlayToggle.text=if(active) getString(R.string.stop_overlay) else getString(R.string.show_overlay)
-        (overlayToggle.background as? GradientDrawable)?.setColor(if(active) stopRed else green)
-        overlayToggle.isEnabled=active || state.uri!=null
-        overlayToggle.alpha=if(overlayToggle.isEnabled) 1f else .45f
+        val enabled=active || state.uri!=null
+        for(toggle in listOf(overlayToggle,bottomOverlayToggle)) {
+            toggle.setText(if(active) R.string.stop_overlay else R.string.show_overlay)
+            (toggle.background as? GradientDrawable)?.setColor(if(active) stopRed else green)
+            toggle.isEnabled=enabled
+            toggle.alpha=if(enabled) 1f else .45f
+        }
     }
     private val overlayObserver: ()->Unit = {
         startRequested=false
@@ -338,7 +442,8 @@ class MainActivity : Activity() {
     }
     private fun changePageCount(delta: Int) {
         if(state.uri==null) return
-        state.pages=PageLayout.even(state.pages.count+delta)
+        val previous=state.pages
+        state.pages=PageLayout.even(previous.count+delta).withOverlap(previous.overlapPercent)
         updatePreview()
         refreshOverlay()
     }
@@ -348,6 +453,9 @@ class MainActivity : Activity() {
         preview.setImage(bitmap,state.crop,state.opacity,layout,state.uri==null)
         updateZoomControls()
         pageCount.text=if(layout.count==1) getString(R.string.no_pages) else resources.getQuantityString(R.plurals.page_count,layout.count,layout.count)
+        overlapControls.visibility=if(state.uri!=null && layout.count>1) View.VISIBLE else View.GONE
+        overlapValue.text=getString(R.string.page_overlap_value,layout.overlapPercent)
+        if(overlapSeek.progress!=layout.overlapPercent) overlapSeek.progress=layout.overlapPercent
         pageMinus.isEnabled=state.uri!=null && layout.count>1
         pagePlus.isEnabled=state.uri!=null && layout.count<PageLayout.MAX_PAGES
         pageMinus.alpha=if(pageMinus.isEnabled) 1f else .45f

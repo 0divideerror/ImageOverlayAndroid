@@ -66,4 +66,21 @@
         <item quantity="other">%dページ</item>
     </plurals>
     <string name="app_name" translatable="false">ImageOverlay</string>
+    <string name="page_overlap">ページの重なり</string>
+    <string name="page_overlap_value">ページの重なり：%1$d%%</string>
+    <string name="page_overlap_help">隣接する短い方のページを基準に、境界の前後を重ねます。黄色の範囲が両ページに含まれます。</string>
+    <string name="my_sets">マイセット</string>
+    <string name="save_current_set">現在の設定を保存</string>
+    <string name="no_sets">保存したマイセットはありません。</string>
+    <string name="set_name">セット名</string>
+    <string name="set_name_required">セット名を入力してください</string>
+    <string name="save">保存</string>
+    <string name="set_saved">マイセットを保存しました</string>
+    <string name="set_save_error">保存できませんでした。画像を確認してください。</string>
+    <string name="overwrite_set">「%1$s」を上書きしますか？</string>
+    <string name="load_set">読み込み</string>
+    <string name="delete_set">削除</string>
+    <string name="set_actions_help">保存時の画像・トリミング・ページ分割を復元します。</string>
+    <string name="confirm_delete_set">「%1$s」を削除しますか？ 元画像は削除されません。</string>
+    <string name="set_missing">マイセットが見つかりませんでした</string>
 </resources>
