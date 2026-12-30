@@ -6,7 +6,7 @@ Android用のシンプルな画像オーバーレイアプリです。攻略メ�
 
 ![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.2.2-335E55)
+![Version](https://img.shields.io/badge/version-1.3.0-335E55)
 ![License](https://img.shields.io/badge/license-non--commercial-blue)
 
 ## デモ
@@ -35,22 +35,28 @@ Android用のシンプルな画像オーバーレイアプリです。攻略メ�
 署名済みAPKの配布先は [GitHub Releases](../../releases) を予定しています。現時点ではGitHub Releaseの公開準備中です。Google Playでの配布は行っていません。
 
 1. APKを取得し、Android端末にインストールします。
-2. ImageOverlayを開いて画像を選択します。
+2. ImageOverlayを開いて空のプレビューをタップして画像を選択します。
 3. 「オーバーレイ表示」を押し、Androidの設定で「他のアプリの上に重ねて表示」を許可します。
 
 サイドロードしたアプリの権限がAndroidにより制限される場合は、[Googleの制限付き設定の説明](https://support.google.com/android/answer/12623953?hl=ja)を参照してください。アプリの入手元と内容を信頼できる場合にのみ許可してください。
+
+## 言語 / Language
+
+日本語・Englishに対応しています。初期設定は端末の言語（英語以外の未対応言語は日本語）です。アプリ下部の「言語 / Language」からいつでも切り替えられます。
 
 ## 操作方法
 
 | 操作 | 方法 |
 | --- | --- |
+| 画像選択 | 空のプレビューをタップ、選択済みなら「画像を変更」で差し替え |
 | プレビューの拡縮・移動 | ピンチまたは−／＋で拡縮、2本指で移動、「全体表示」でリセット |
 | 画像の表示範囲を調整 | プレビューの角・辺をドラッグ |
+| トリミング解除 | プレビュー下のトリミング解除アイコンを押す |
 | トリミング枠を移動 | プレビューの枠内をドラッグ |
 | 縦長画像をページ分割 | プレビュー下の−／＋でページ数を指定し、緑の境界をドラッグ |
 | ページ切り替え | オーバーレイをタップして‹／›を押す |
 | オーバーレイの位置・サイズ | 画像をドラッグ／2本指でピンチ |
-| 選択画像を解除 | 「画像の選択を解除」を押す（元画像は削除しません） |
+| 選択画像を解除 | プレビュー下のゴミ箱アイコンを押す（元画像は削除しません） |
 | オーバーレイを閉じる | 画像をタップして×を押す、または通知・アプリ画面の赤い表示終了ボタンから終了 |
 | 下のアプリを操作 | タッチ透過を有効化（解除は通知またはアプリ画面から） |
 

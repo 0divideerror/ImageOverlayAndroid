@@ -61,7 +61,7 @@ class OverlayService : Service() {
     }
     private fun updateNavigation(loading: Boolean) {
         val pages=state.pages
-        pageLabel?.text="P${pages.index+1}/${pages.count}"+if(loading) "…" else ""
+        pageLabel?.text=localizedText(R.string.page_position,pages.index+1,pages.count)+if(loading) "…" else ""
         previous?.isEnabled=pages.index>0
         previous?.alpha=if(pages.index>0) 1f else .4f
         nextPage?.isEnabled=pages.index<pages.count-1
@@ -81,13 +81,28 @@ class OverlayService : Service() {
         showCloseButton()
         loadCurrentPage()
     }
+    private fun localizedText(id: Int,vararg args: Any): String = AppLanguage.localized(this).getString(id,*args)
+    private val languageListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
+        if(key==AppLanguage.KEY) refreshLanguage()
+    }
+    private fun refreshLanguage() {
+        val manager=requireNotNull(getSystemService(NotificationManager::class.java))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL,localizedText(R.string.overlay_channel),NotificationManager.IMPORTANCE_LOW))
+        close?.contentDescription=localizedText(R.string.close_overlay)
+        previous?.contentDescription=localizedText(R.string.previous_page)
+        nextPage?.contentDescription=localizedText(R.string.next_page)
+        if(running) {
+            updateNavigation(loadedRequest?.pages!=state.pages)
+            manager.notify(ID,notification())
+        }
+    }
     override fun onBind(intent: Intent?) = null
     override fun onCreate() {
         super.onCreate()
         state = OverlayState(this)
         wm = requireNotNull(getSystemService(WindowManager::class.java))
-        requireNotNull(getSystemService(NotificationManager::class.java)).createNotificationChannel(
-            NotificationChannel(CHANNEL, "画像オーバーレイ", NotificationManager.IMPORTANCE_LOW))
+        AppLanguage.preferences(this).registerOnSharedPreferenceChangeListener(languageListener)
+        refreshLanguage()
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
@@ -123,10 +138,10 @@ class OverlayService : Service() {
                     try { applySettings(keepControls) } catch(e: Exception) { fail(e) }
                 }.onFailure {
                     if(it is OutOfMemoryError) {
-                        Toast.makeText(this,"メモリ不足で画像を表示できませんでした。",Toast.LENGTH_LONG).show()
+                        Toast.makeText(this,localizedText(R.string.overlay_memory_error),Toast.LENGTH_LONG).show()
                     } else {
                         state.clearSelection(request.selection)
-                        Toast.makeText(this,"画像が削除されたか、読み取れません。再選択してください。",Toast.LENGTH_LONG).show()
+                        Toast.makeText(this,localizedText(R.string.image_missing),Toast.LENGTH_LONG).show()
                     }
                     stopSelf()
                 }
@@ -136,7 +151,7 @@ class OverlayService : Service() {
 
     private fun fail(e: Throwable) {
         android.util.Log.e("ImageOverlay","Unable to show overlay",e)
-        Toast.makeText(this, "画像を表示できませんでした。画像と権限を確認してください。", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, localizedText(R.string.overlay_error), Toast.LENGTH_LONG).show()
         stopSelf()
     }
     private fun action(name: String, id: Int): PendingIntent =
@@ -144,11 +159,11 @@ class OverlayService : Service() {
     private fun notification(): Notification {
         val open = PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_overlay).setContentTitle("ImageOverlay")
-            .setContentText(if(state.passThrough) "タッチ透過中" else "画像をタップで操作ボタンを表示")
+            .setSmallIcon(R.drawable.ic_overlay).setContentTitle(localizedText(R.string.app_name))
+            .setContentText(if(state.passThrough) localizedText(R.string.touch_through_active) else localizedText(R.string.show_controls))
             .setContentIntent(open).setOngoing(true)
-            .addAction(Notification.Action.Builder(null,if(state.passThrough) "操作に戻す" else "タッチ透過",action(TOGGLE,1)).build())
-            .addAction(Notification.Action.Builder(null,"閉じる",action(STOP,2)).build()).build()
+            .addAction(Notification.Action.Builder(null,if(state.passThrough) localizedText(R.string.restore_touch) else localizedText(R.string.touch_through),action(TOGGLE,1)).build())
+            .addAction(Notification.Action.Builder(null,localizedText(R.string.close),action(STOP,2)).build()).build()
     }
     @Suppress("DEPRECATION")
     private fun screen(): Pair<Int,Int> {
@@ -180,7 +195,7 @@ class OverlayService : Service() {
                 text="×"; textSize=20f; gravity=Gravity.CENTER; setTextColor(Color.WHITE)
                 background=android.graphics.drawable.InsetDrawable(android.graphics.drawable.GradientDrawable().apply { setColor(0xB3232927.toInt()); cornerRadius=dp(14).toFloat() },dp(4))
                 visibility=View.GONE
-                contentDescription="オーバーレイを閉じる"; setOnClickListener { stopSelf() }
+                contentDescription=localizedText(R.string.close_overlay); setOnClickListener { stopSelf() }
             }
             frame.addView(button,FrameLayout.LayoutParams(dp(36),dp(36),Gravity.TOP or Gravity.RIGHT))
             val bar=LinearLayout(this).apply {
@@ -194,8 +209,8 @@ class OverlayService : Service() {
                 this.text=text; textSize=20f; gravity=Gravity.CENTER; setTextColor(Color.WHITE)
                 contentDescription=description; setOnClickListener { action() }
             }
-            val back=control("‹","前のページ") { turnPage(-1) }
-            val forward=control("›","次のページ") { turnPage(1) }
+            val back=control("‹",localizedText(R.string.previous_page)) { turnPage(-1) }
+            val forward=control("›",localizedText(R.string.next_page)) { turnPage(1) }
             val label=TextView(this).apply {
                 textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.WHITE)
                 maxLines=1
@@ -290,8 +305,9 @@ class OverlayService : Service() {
             return true
         }
     }
-    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); if(root!=null) runCatching { applySettings() }.onFailure { fail(it) } }
+    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); refreshLanguage(); if(root!=null) runCatching { applySettings() }.onFailure { fail(it) } }
     override fun onDestroy() {
+        AppLanguage.preferences(this).unregisterOnSharedPreferenceChangeListener(languageListener)
         publishRunning(false); generation++; job?.cancel(true); worker.shutdownNow(); hideCloseButton()
         photo?.setImageDrawable(null)
         root?.let { runCatching { wm.removeViewImmediate(it) } }; root=null

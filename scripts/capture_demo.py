@@ -89,6 +89,7 @@ shell("wm dismiss-keyguard")
 shell(f"appops set {PKG} SYSTEM_ALERT_WINDOW allow")
 shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
 shell(f"run-as {PKG} mkdir -p files shared_prefs")
+shell(f"""run-as {PKG} sh -c 'cat > shared_prefs/app_settings.xml'""", b'<map><string name="language">ja</string></map>')
 path = shell(f"run-as {PKG} pwd").decode().strip()
 shell(f"""run-as {PKG} sh -c 'cat > files/demo.png'""", demo_image())
 prefs = f"""<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
@@ -183,13 +184,30 @@ def assert_no_selection():
 shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
 time.sleep(1)
 bounds("text","表示を終了")
-press("画像の選択を解除")
+l,t,r,b = bounds("content-desc","画像の選択を解除")
+tap((l+r)/2,(t+b)/2)
 assert_no_selection()
 bounds("text","オーバーレイ表示")
 shell(f"run-as {PKG} test -f files/demo.png")
 time.sleep(1)
 assert b"ServiceRecord" not in shell(f"dumpsys activity services {PKG}/io.github.zerodivideerror.imageoverlay.OverlayService")
 print("PASS: clearing selection preserves original and stops overlay")
+
+# The empty preview itself opens the system document picker.
+l,t,r,b = bounds("content-desc", "タップして画像を選択")
+tap((l+r)/2,(t+b)/2)
+for _ in range(20):
+    activities=shell("dumpsys activity activities").decode()
+    resumed=[line for line in activities.splitlines() if "ResumedActivity" in line or "mResumedActivity" in line]
+    if any("documentsui" in line.lower() for line in resumed):
+        break
+    time.sleep(.5)
+else:
+    raise AssertionError("Empty preview did not open the document picker")
+shell("input keyevent KEYCODE_BACK")
+assert_no_selection()
+bounds("content-desc", "タップして画像を選択")
+print("PASS: empty preview opens picker; cancellation leaves selection empty")
 
 # Simulate original deletion while the activity is backgrounded.
 seed_selection()
@@ -219,3 +237,20 @@ for _ in range(4):
     press("表示を終了")
     time.sleep(.5)
 print("MEMORY AFTER\n" + shell(f"dumpsys meminfo {PKG}").decode())
+
+# Change the app language from its own UI and verify persistence across launch.
+for _ in range(4):
+    swipe(360,1250,360,350)
+press("言語 / Language：日本語")
+press("English")
+bounds("text", "Change image")
+shell(f"am force-stop {PKG}")
+shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
+bounds("text", "Change image")
+bounds("content-desc", "Image crop preview")
+for _ in range(4):
+    swipe(360,1250,360,350)
+press("Language / 言語: English")
+press("日本語")
+bounds("text","画像を変更")
+print("PASS: in-app language switching and persistence")

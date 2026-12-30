@@ -28,6 +28,7 @@ class CropPreview(context: Context) : View(context) {
     private var startPages=pages
     private var activeCut=-1
     private var bitmap: Bitmap? = null
+    private var emptySelectionEnabled=false
     private var crop=Crop()
     private var opacity=1f
     private val image=RectF()
@@ -38,10 +39,13 @@ class CropPreview(context: Context) : View(context) {
     private var startX=0f
     private var startY=0f
     init {
-        contentDescription="画像のトリミングプレビュー"
+        contentDescription=context.getString(R.string.crop_preview)
         isClickable=true
     }
-    fun setImage(source: Bitmap?, current: Crop, alpha: Float, layout: PageLayout=PageLayout.even(1)) {
+    fun setImage(source: Bitmap?, current: Crop, alpha: Float, layout: PageLayout=PageLayout.even(1), canPick: Boolean=false) {
+        emptySelectionEnabled=canPick && source==null
+        contentDescription=context.getString(if(emptySelectionEnabled) R.string.pick_preview else R.string.crop_preview)
+        isClickable=emptySelectionEnabled || source!=null
         if(bitmap !== source) {
             bitmap=source
             resetZoom()
@@ -104,7 +108,7 @@ class CropPreview(context: Context) : View(context) {
         if(!layoutImage()) {
             paint.color=0xFF335E55.toInt(); paint.textAlign=Paint.Align.CENTER
             paint.textSize=dp(15).toFloat(); paint.style=Paint.Style.FILL
-            canvas.drawText("画像を選択してください",width/2f,height/2f,paint)
+            canvas.drawText(context.getString(if(emptySelectionEnabled) R.string.pick_preview else R.string.preview_unavailable),width/2f,height/2f,paint)
             return
         }
         val source=bitmap ?: return
@@ -158,7 +162,7 @@ class CropPreview(context: Context) : View(context) {
             for(i in 0 until pages.count) {
                 if(frame.height()*(edges[i+1]-edges[i])<dp(15)) continue
                 val y=frame.top+frame.height()*(edges[i]+edges[i+1])/2+dp(4)
-                val text="P"+(i+1)
+                val text=context.getString(R.string.page_marker,i+1)
                 val x=if(frame.right+dp(30)<width) frame.right+dp(8) else frame.left+dp(3)
                 paint.color=0xE6335E55.toInt()
                 canvas.drawRoundRect(x-dp(2),y-dp(13),x+paint.measureText(text)+dp(2),y+dp(3),dp(4).toFloat(),dp(4).toFloat(),paint)
@@ -201,6 +205,7 @@ class CropPreview(context: Context) : View(context) {
         }
     }
     override fun onTouchEvent(event:MotionEvent):Boolean {
+        if(bitmap==null) return if(emptySelectionEnabled) super.onTouchEvent(event) else false
         when(event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if(!layoutImage()) return false
