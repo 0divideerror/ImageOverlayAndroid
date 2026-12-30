@@ -1,0 +1,98 @@
+# ImageOverlay
+
+**見たい画像を、見たいアプリの上に。**
+
+Android用のシンプルな画像オーバーレイアプリです。攻略メモ、手順書、チェックリスト、参考画像などを別のアプリの上に浮かべたまま操作できます。
+
+![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)
+![Version](https://img.shields.io/badge/version-1.2.0-335E55)
+![License](https://img.shields.io/badge/license-non--commercial-blue)
+
+## デモ
+
+<!-- demo:start -->
+エミュレーターで撮影したスクリーンショット・操作動画を準備中です。
+<!-- demo:end -->
+
+## できること
+
+- **画像を重ねて表示** — 他のアプリを開いても、参考画像を手元に残せます。
+- **移動・拡大縮小** — ドラッグで移動、2本指のピンチでサイズ変更。
+- **非破壊トリミング** — プレビュー上の枠を直接ドラッグ。元画像は変更しません。
+- **ページ分割** — 縦長の手順書やレシートを最大16ページに分割し、境界をプレビュー上で調整。オーバーレイをタップするとページ送りが表示されます。
+- **透明度・タッチ透過** — 下のアプリを見ながら操作できます。
+- **閉じるボタンの自動非表示** — 画像をタップすると右上に×が現れ、2.5秒後に隠れます。
+- **設定の保存** — 選択画像、トリミング、透明度、表示位置・サイズを端末内に保存します。
+
+通信権限やストレージ全体のアクセス権限は要求しません。画像や設定を外部に送信する機能はありません。
+
+## インストール
+
+対応環境：Android 9（API 28）以降。
+
+署名済みAPKの配布先は [GitHub Releases](../../releases) を予定しています。現時点ではGitHub Releaseの公開準備中です。Google Playでの配布は行っていません。
+
+1. APKを取得し、Android端末にインストールします。
+2. ImageOverlayを開いて画像を選択します。
+3. 「オーバーレイ表示」を押し、Androidの設定で「他のアプリの上に重ねて表示」を許可します。
+
+サイドロードしたアプリの権限がAndroidにより制限される場合は、[Googleの制限付き設定の説明](https://support.google.com/android/answer/12623953?hl=ja)を参照してください。アプリの入手元と内容を信頼できる場合にのみ許可してください。
+
+## 操作方法
+
+| 操作 | 方法 |
+| --- | --- |
+| 画像の表示範囲を調整 | プレビューの角・辺をドラッグ |
+| トリミング枠を移動 | プレビューの枠内をドラッグ |
+| 縦長画像をページ分割 | プレビュー下の−／＋でページ数を指定し、緑の境界をドラッグ |
+| ページ切り替え | オーバーレイをタップして‹／›を押す |
+| オーバーレイの位置・サイズ | 画像をドラッグ／2本指でピンチ |
+| 選択画像を解除 | 「画像の選択を解除」を押す（元画像は削除しません） |
+| オーバーレイを閉じる | 画像をタップして×を押す、または通知・アプリ画面から終了 |
+| 下のアプリを操作 | タッチ透過を有効化（解除は通知またはアプリ画面から） |
+
+### Androidの制約
+
+- Android 12以降では、タッチ透過中の不透明度がシステムの制約により制限されます。
+- セキュリティ上、OSや他のアプリがオーバーレイを非表示にすることがあります。
+- 端末再起動後に自動表示はしません。元画像が利用できなくなった場合は再読込時に選択を解除し、表示を終了します。
+- 大きい画像は、分割したページだけを元画像から最大2048pxで読み込みます（プレビューは最大1024px）。領域読み込みに対応しない形式や回転情報付き画像は全体を縮小してから切り出します。元画像は変更しません。
+
+## 開発
+
+Kotlin / Android SDK / ネイティブView / WindowManager（TYPE_APPLICATION_OVERLAY）/ Foreground Service / Storage Access Framework。
+
+JDK 17、Gradle 8.11.1、Android SDK 35を使用します。
+
+```bash
+gradle testDebugUnitTest jacocoDebugUnitTestReport lintDebug assembleDebug
+```
+
+GitHub Actionsでもテスト・Lint・APKビルドを実行し、JaCoCoのHTML・XMLカバレッジをArtifactsに保存します。デバッグAPKは [Actions](../../actions) のArtifactsから取得できます（実行成功後）。
+
+開発版のアプリIDは `io.github.zerodivideerror.imageoverlay.preview`、リリース版は `io.github.zerodivideerror.imageoverlay` です。旧版との共存も可能です。デバッグ署名はrunnerごとに変わり得るため、継続利用には同一のリリース署名を推奨します。
+
+### リリース署名
+一度だけキーストアを作成（JDKのkeytool、または別の安全な環境で生成）し、ファイルとパスワードを安全にバックアップする。秘密鍵をGitにコミットしないこと。
+
+    keytool -genkeypair -keystore imageoverlay.jks -keyalg RSA -keysize 2048 -validity 10000 -alias imageoverlay
+
+GitHubリポジトリの Settings → Secrets and variables → Actions に次のRepository secretsを設定する。
+- ANDROID_KEYSTORE_BASE64: キーストアファイルのBase64（改行なし）
+- ANDROID_STORE_PASSWORD
+- ANDROID_KEY_ALIAS
+- ANDROID_KEY_PASSWORD
+
+Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path .\imageoverlay.jks)))`
+
+`v1.0.0` のようなタグをpushすると署名済みrelease APKを検証し、GitHub Releasesへ公開する（private repositoryならアクセス権限のあるユーザーのみ取得できる）。同じ署名鍵を使い、更新時はversionCodeを増やす。
+
+
+## ライセンス
+
+[PolyForm Noncommercial 1.0.0 + ImageOverlay追加条項](LICENSE)（ソース公開・非商用）。個人利用、非商用の改変・fork・再配布は可能です。アプリ自体の販売、広告付き派生版、サブスクリプション化、その他の商用利用・商用配布は禁止です。
+
+ただし、アプリを動画・配信・記事などに映すことや、その制作で利用することは、当該コンテンツが広告やスポンサー等で収益化されていても許可します。アプリ自体の収益化は含みません。ソフトウェアの商用利用には著作権者の別途書面による許可が必要です。
+
+正式な利用条件は英語のLICENSEを参照してください。
