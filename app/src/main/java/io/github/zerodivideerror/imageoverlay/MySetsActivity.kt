@@ -1,0 +1,297 @@
+package io.github.zerodivideerror.imageoverlay
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.*
+import android.widget.*
+import java.lang.ref.WeakReference
+import java.text.DateFormat
+import java.util.Date
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.Future
+
+class MySetsActivity : Activity() {
+    companion object {
+        const val REQUEST=102
+        const val EXTRA_EDIT_REVISION="editRevision"
+        const val EXTRA_NAME="setName"
+    }
+    private lateinit var state: OverlayState
+    private lateinit var search: EditText
+    private lateinit var list: ListView
+    private lateinit var empty: TextView
+    private lateinit var save: Button
+    private lateinit var adapter: SetsAdapter
+    private var activeDialog: AlertDialog?=null
+    private var saveJob: Future<*>?=null
+    private var saving=false
+    private val thumbnailWorker=ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,LinkedBlockingQueue())
+    private val saveWorker=ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,LinkedBlockingQueue())
+    private val ink=0xFF162B25.toInt()
+    private val muted=0xFF52645D.toInt()
+    private val green=0xFF335E55.toInt()
+    private val outline=0xFFD6DFD8.toInt()
+    private val bg=0xFFF6F7F3.toInt()
+    override fun attachBaseContext(base: Context) { super.attachBaseContext(AppLanguage.localized(base)) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        state=OverlayState(this)
+        val body=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            setPadding(dp(18),dp(16),dp(18),dp(12))
+            isFocusableInTouchMode=true
+        }
+        if(Build.VERSION.SDK_INT>=30) body.setOnApplyWindowInsetsListener { v,insets ->
+            val bars=insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            v.setPadding(bars.left+dp(18),bars.top+dp(16),bars.right+dp(18),bars.bottom+dp(12)); insets
+        }
+        val header=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        header.addView(icon(R.drawable.ic_back,getString(R.string.back),green) { finish() },LinearLayout.LayoutParams(dp(48),dp(48)))
+        header.addView(label(getString(R.string.my_sets),26,true),LinearLayout.LayoutParams(0,-2,1f).apply { leftMargin=dp(10) })
+        body.addView(header)
+        search=EditText(this).apply {
+            hint=getString(R.string.search_sets); isSingleLine=true; textSize=16f
+            setTextColor(ink); setHintTextColor(muted); background=rounded(Color.WHITE,outline,12)
+            setPadding(dp(14),0,dp(14),0)
+            setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search,0,0,0)
+            compoundDrawablePadding=dp(10)
+            setText(savedInstanceState?.getString("search").orEmpty())
+        }
+        body.addView(search,LinearLayout.LayoutParams(-1,dp(48)).apply { topMargin=dp(12) })
+        save=Button(this).apply {
+            setText(R.string.save_current_set); isAllCaps=false; textSize=15f; setTextColor(Color.WHITE)
+            background=rounded(green,green,12); setOnClickListener { nameDialog(null) }
+        }
+        body.addView(save,LinearLayout.LayoutParams(-1,dp(50)).apply { topMargin=dp(10); bottomMargin=dp(12) })
+        empty=label("",15).apply { gravity=Gravity.CENTER; setTextColor(muted); setPadding(dp(12),dp(30),dp(12),dp(30)) }
+        body.addView(empty,LinearLayout.LayoutParams(-1,0,1f))
+        list=ListView(this).apply {
+            divider=ColorDrawable(Color.TRANSPARENT); dividerHeight=dp(8)
+            setDrawSelectorOnTop(false)
+            clipToPadding=false
+            setPadding(0,0,0,dp(6))
+        }
+        adapter=SetsAdapter()
+        list.adapter=adapter
+        body.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+        search.addTextChangedListener(object: TextWatcher {
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { refresh() }
+            override fun afterTextChanged(s:Editable?) {}
+        })
+        setContentView(body)
+        body.requestFocus()
+        refresh()
+    }
+    override fun onResume() { super.onResume(); if(::adapter.isInitialized) refresh() }
+    override fun onSaveInstanceState(out: Bundle) { out.putString("search",search.text.toString()); super.onSaveInstanceState(out) }
+    private fun hasCurrentImage() = state.selection?.let { it.revision==intent.getLongExtra(EXTRA_EDIT_REVISION,-1L) }==true
+    private fun canSave() = !saving && hasCurrentImage()
+    private fun refresh() {
+        val all=state.savedSets
+        adapter.items=findSavedSets(all,search.text.toString())
+        adapter.notifyDataSetChanged()
+        list.visibility=if(adapter.items.isEmpty()) View.GONE else View.VISIBLE
+        empty.visibility=if(adapter.items.isEmpty()) View.VISIBLE else View.GONE
+        empty.setText(if(all.isEmpty()) R.string.no_sets else R.string.no_search_results)
+        save.setText(if(saving) R.string.saving_set else R.string.save_current_set)
+        save.isEnabled=canSave(); save.alpha=if(save.isEnabled) 1f else .45f
+    }
+    private fun label(value:String,size:Int,bold:Boolean=false)=TextView(this).apply {
+        text=value; textSize=size.toFloat(); setTextColor(ink)
+        if(bold) setTypeface(null,Typeface.BOLD)
+    }
+    private fun rounded(fill:Int,stroke:Int,radius:Int)=GradientDrawable().apply {
+        setColor(fill); setStroke(dp(1),stroke); cornerRadius=dp(radius).toFloat()
+    }
+    private fun icon(drawable:Int,description:String,tint:Int,action:()->Unit)=ImageButton(this).apply {
+        setImageResource(drawable); setColorFilter(tint); scaleType=ImageView.ScaleType.FIT_CENTER
+        background=rounded(bg,outline,10)
+        setPadding(dp(12),dp(12),dp(12),dp(12))
+        contentDescription=description; tooltipText=description
+        setOnClickListener { action() }
+    }
+    private fun dateLabel(set: SavedSet): String {
+        val date=set.savedAtMillis?.let {
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT,resources.configuration.locales[0]).format(Date(it))
+        } ?: getString(R.string.date_unknown)
+        return getString(R.string.saved_at,date)
+    }
+    private fun pageLabel(set: SavedSet)=if(set.pages.count==1) getString(R.string.no_pages)
+        else resources.getQuantityString(R.plurals.page_count,set.pages.count,set.pages.count)
+    private inner class SetsAdapter: BaseAdapter() {
+        var items: List<SavedSet> = emptyList()
+        override fun getCount()=items.size
+        override fun getItem(position:Int)=items[position]
+        override fun getItemId(position:Int)=position.toLong()
+        override fun getView(position:Int,convertView:View?,parent:ViewGroup): View {
+            val set=getItem(position)
+            return LinearLayout(this@MySetsActivity).apply {
+                orientation=LinearLayout.VERTICAL; background=rounded(Color.WHITE,outline,14)
+                setPadding(dp(14),dp(12),dp(14),dp(10))
+                val info=LinearLayout(this@MySetsActivity).apply {
+                    orientation=LinearLayout.VERTICAL
+                    isClickable=true; isFocusable=true
+                    contentDescription=getString(R.string.open_set_action,set.name,dateLabel(set),pageLabel(set))
+                    setOnClickListener { detail(set) }
+                    val titleRow=LinearLayout(this@MySetsActivity).apply {
+                        orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
+                        addView(label(set.name,18,true),LinearLayout.LayoutParams(0,-2,1f))
+                        addView(ImageView(this@MySetsActivity).apply {
+                            setImageResource(R.drawable.ic_chevron); setColorFilter(green)
+                            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        },LinearLayout.LayoutParams(dp(22),dp(22)))
+                    }
+                    addView(titleRow)
+                    addView(label(dateLabel(set),13).apply { setTextColor(muted) },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(6) })
+                    addView(label(pageLabel(set),13).apply { setTextColor(muted) },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(3) })
+                }
+                addView(info)
+                addView(View(this@MySetsActivity).apply { setBackgroundColor(outline) },LinearLayout.LayoutParams(-1,dp(1).coerceAtLeast(1)).apply { topMargin=dp(10); bottomMargin=dp(8) })
+                val actions=LinearLayout(this@MySetsActivity).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.END or Gravity.CENTER_VERTICAL }
+                val rename=icon(R.drawable.ic_edit,getString(R.string.rename_set_action,set.name),green) { nameDialog(set) }
+                val update=icon(R.drawable.ic_update,getString(R.string.update_set_action,set.name),green) { confirmUpdate(set) }.apply { isEnabled=canSave(); alpha=if(isEnabled) 1f else .4f }
+                val delete=icon(R.drawable.ic_delete,getString(R.string.delete_set_action,set.name),0xFF9D3D39.toInt()) { confirmDelete(set) }
+                for(action in listOf(rename,update,delete)) actions.addView(action,LinearLayout.LayoutParams(dp(48),dp(48)).apply { leftMargin=dp(8) })
+                addView(actions)
+            }
+        }
+    }
+    private fun showDialog(dialog: AlertDialog, afterDismiss:()->Unit={}) {
+        activeDialog?.dismiss(); activeDialog=dialog
+        dialog.setOnDismissListener { afterDismiss(); if(activeDialog===dialog) activeDialog=null }
+        dialog.show()
+    }
+    private fun toast(message:Int)=Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
+    private fun nameDialog(set: SavedSet?) {
+        val field=EditText(this).apply {
+            hint=getString(R.string.set_name); isSingleLine=true
+            filters=arrayOf(android.text.InputFilter.LengthFilter(SavedSetCodec.MAX_NAME_LENGTH))
+            setText(set?.name.orEmpty()); selectAll()
+        }
+        val container=FrameLayout(this).apply {
+            setPadding(dp(24),dp(6),dp(24),0); addView(field,FrameLayout.LayoutParams(-1,-2))
+        }
+        val dialog=AlertDialog.Builder(this)
+            .setTitle(if(set==null) R.string.save_current_set else R.string.rename_set)
+            .setView(container).setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.save,null).create()
+        showDialog(dialog)
+        field.requestFocus()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val name=field.text.toString().trim()
+            if(name.isEmpty()) { field.error=getString(R.string.set_name_required); return@setOnClickListener }
+            if(set!=null) {
+                if(state.savedSets.any { it.name==name && it.name!=set.name }) field.error=getString(R.string.set_name_conflict)
+                else if(state.renameSet(set.name,name)) { dialog.dismiss(); refresh(); toast(R.string.set_renamed) }
+                else toast(R.string.set_write_error)
+            } else if(state.savedSets.any { it.name==name }) {
+                dialog.dismiss()
+                showDialog(AlertDialog.Builder(this).setMessage(getString(R.string.overwrite_set,name))
+                    .setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.save) { _,_ -> saveSet(name,true) }.create())
+            } else {
+                if(saveSet(name,false)) dialog.dismiss()
+            }
+        }
+    }
+    private fun saveSet(name:String,update:Boolean): Boolean {
+        val selected=state.selection
+        if(!canSave() || selected==null) { toast(R.string.set_save_error); return false }
+        val original=state.savedSets.firstOrNull { it.name==name }
+        if(update!=(original!=null)) { toast(R.string.set_save_error); return false }
+        // Provider I/O can block; verify the source off the UI thread and recheck identity.
+        saving=true; refresh()
+        val ctx=applicationContext
+        val target=WeakReference(this)
+        val main=Handler(Looper.getMainLooper())
+        saveJob=saveWorker.submit {
+            val readable=runCatching { checkImageReadable(ctx,selected.uri) }.isSuccess
+            main.post { target.get()?.completeSave(name,update,selected,original,readable) }
+        }
+        return true
+    }
+    private fun completeSave(name:String,update:Boolean,selected:ImageSelection,original:SavedSet?,readable:Boolean) {
+        if(isDestroyed || isFinishing) return
+        saving=false; saveJob=null
+        val unchanged=state.selection==selected && hasCurrentImage() &&
+            state.savedSets.firstOrNull { it.name==name }==original
+        val ok=readable && unchanged && (if(update) state.updateSet(name) else state.saveSet(name))
+        toast(if(ok) R.string.set_saved else if(!readable) R.string.set_image_unavailable else R.string.set_save_error)
+        refresh()
+    }
+    private fun confirmUpdate(set:SavedSet) {
+        if(!canSave()) return
+        val message=if(state.uri==set.uri) R.string.confirm_update_set else R.string.confirm_replace_set
+        showDialog(AlertDialog.Builder(this).setTitle(R.string.update_set)
+            .setMessage(getString(message,set.name))
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(R.string.update_set) { _,_ -> saveSet(set.name,true) }.create())
+    }
+    private fun confirmDelete(set:SavedSet) {
+        showDialog(AlertDialog.Builder(this).setMessage(getString(R.string.confirm_delete_set,set.name))
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(R.string.delete_set) { _,_ -> if(!state.deleteSet(set.name)) toast(R.string.set_write_error); refresh() }.create())
+    }
+    private fun detail(set: SavedSet) {
+        val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(24),0,dp(24),dp(8)) }
+        val preview=ImageView(this).apply {
+            scaleType=ImageView.ScaleType.FIT_CENTER; background=rounded(bg,outline,12); setPadding(dp(8),dp(8),dp(8),dp(8))
+            contentDescription=getString(R.string.set_thumbnail)
+        }
+        body.addView(preview,LinearLayout.LayoutParams(-1,dp(200)))
+        val message=label(getString(R.string.loading_set),14).apply { setTextColor(muted) }
+        body.addView(message,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(10) })
+        body.addView(label(dateLabel(set),13).apply { setTextColor(muted) })
+        body.addView(label(pageLabel(set),13).apply { setTextColor(muted) })
+        val dialog=AlertDialog.Builder(this).setTitle(set.name).setView(body)
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(R.string.load_set) { _,_ ->
+                setResult(RESULT_OK,Intent().putExtra(EXTRA_NAME,set.name)); finish()
+            }.create()
+        var detailJob: Future<*>?=null
+        showDialog(dialog) { detailJob?.cancel(true); thumbnailWorker.purge(); preview.setImageDrawable(null) }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled=false
+        val ctx=applicationContext
+        val main=Handler(Looper.getMainLooper())
+        val d=WeakReference(dialog); val p=WeakReference(preview); val m=WeakReference(message)
+        // Only decode this selected card, at thumbnail size. No list-wide image I/O.
+        detailJob=thumbnailWorker.submit {
+            val result=runCatching { loadImage(ctx,set.uri,320) }
+            main.post {
+                val target=d.get(); val image=p.get(); val status=m.get()
+                if(target?.isShowing!=true || image==null || status==null) {
+                    result.getOrNull()?.recycle(); return@post
+                }
+                result.onSuccess {
+                    image.setImageBitmap(it); status.setText(R.string.set_actions_help)
+                    target.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled=true
+                }.onFailure {
+                    status.setText(if(it is OutOfMemoryError) R.string.preview_memory_error else R.string.set_image_unavailable)
+                    status.setTextColor(0xFF9D3D39.toInt())
+                }
+            }
+        }
+    }
+    override fun onDestroy() {
+        activeDialog?.dismiss()
+        saveJob?.cancel(true); saveWorker.shutdownNow()
+        thumbnailWorker.shutdownNow()
+        super.onDestroy()
+    }
+}

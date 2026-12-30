@@ -83,4 +83,24 @@
     <string name="set_actions_help">保存時の画像・トリミング・ページ分割を復元します。</string>
     <string name="confirm_delete_set">「%1$s」を削除しますか？ 元画像は削除されません。</string>
     <string name="set_missing">マイセットが見つかりませんでした</string>
+    <string name="back">戻る</string>
+    <string name="search_sets">マイセットを検索</string>
+    <string name="no_search_results">該当するマイセットはありません。</string>
+    <string name="saved_at">保存日時：%1$s</string>
+    <string name="date_unknown">不明（旧バージョン）</string>
+    <string name="rename_set">名前変更</string>
+    <string name="update_set">更新</string>
+    <string name="rename_set_action">%1$s の名前変更</string>
+    <string name="update_set_action">%1$s を更新</string>
+    <string name="delete_set_action">%1$s を削除</string>
+    <string name="set_renamed">名前を変更しました</string>
+    <string name="set_name_conflict">その名前はすでに使用されています。</string>
+    <string name="confirm_update_set">「%1$s」を現在のトリミング・ページ分割で更新しますか？</string>
+    <string name="confirm_replace_set">「%1$s」を現在選択中の別の画像と編集内容で上書きしますか？</string>
+    <string name="loading_set">画像を読み込んでいます…</string>
+    <string name="set_thumbnail">保存画像のプレビュー</string>
+    <string name="set_image_unavailable">元画像が削除されたか、アクセスできません。元画像を確認するか、セットを更新してください。</string>
+    <string name="saving_set">保存中…</string>
+    <string name="set_write_error">変更を保存できませんでした。もう一度お試しください。</string>
+    <string name="open_set_action">%1$s のプレビュー。%2$s。%3$s</string>
 </resources>

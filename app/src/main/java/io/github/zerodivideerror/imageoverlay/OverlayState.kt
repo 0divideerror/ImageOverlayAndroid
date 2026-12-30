@@ -89,17 +89,35 @@ class OverlayState internal constructor(
 
     internal val savedSets: List<SavedSet>
         get()=SavedSetCodec.decode(prefs.getString("savedSets","") ?: "")
-    internal fun saveSet(name: String): Boolean {
+    /** Commit named records before releasing a URI; a failed disk write must not revoke access.
+     * SharedPreferences can change its in-memory map even on failure, so restore the prior snapshot. */
+    private fun writeSavedSets(existing: List<SavedSet>,next: List<SavedSet>): Boolean {
+        if(prefs.edit().putString("savedSets",SavedSetCodec.encode(next)).commit()) return true
+        prefs.edit().putString("savedSets",SavedSetCodec.encode(existing)).commit()
+        return false
+    }
+    internal fun saveSet(name: String, now: Long=System.currentTimeMillis()): Boolean {
         val clean=name.trim()
         val selected=uri ?: return false
         if(clean.isEmpty() || clean.length>SavedSetCodec.MAX_NAME_LENGTH) return false
         val existing=savedSets
         val old=existing.firstOrNull { it.name==clean }
-        val next=SavedSet(clean,selected,crop,pages)
-        prefs.edit().putString("savedSets",SavedSetCodec.encode(existing.filterNot { it.name==clean }+next)).apply()
+        val next=SavedSet(clean,selected,crop,pages,now.takeIf { it>0 })
+        if(!writeSavedSets(existing,existing.filterNot { it.name==clean }+next)) return false
         old?.let { releaseIfUnused(it.uri) }
         return true
     }
+    internal fun renameSet(name: String,newName: String): Boolean {
+        val clean=newName.trim()
+        if(clean.isEmpty() || clean.length>SavedSetCodec.MAX_NAME_LENGTH) return false
+        val existing=savedSets
+        val old=existing.firstOrNull { it.name==name } ?: return false
+        if(clean==name) return true
+        if(existing.any { it.name==clean }) return false
+        return writeSavedSets(existing,existing.map { if(it==old) it.copy(name=clean) else it })
+    }
+    internal fun updateSet(name: String,now: Long=System.currentTimeMillis()): Boolean =
+        savedSets.any { it.name==name } && saveSet(name,now)
     internal fun restoreSet(name: String): Boolean {
         val set=savedSets.firstOrNull { it.name==name } ?: return false
         applySelection(set.uri,set.crop,set.pages)
@@ -108,7 +126,7 @@ class OverlayState internal constructor(
     internal fun deleteSet(name: String): Boolean {
         val existing=savedSets
         val set=existing.firstOrNull { it.name==name } ?: return false
-        prefs.edit().putString("savedSets",SavedSetCodec.encode(existing.filterNot { it.name==name })).apply()
+        if(!writeSavedSets(existing,existing.filterNot { it.name==name })) return false
         releaseIfUnused(set.uri)
         return true
     }

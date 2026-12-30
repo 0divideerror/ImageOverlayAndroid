@@ -8,6 +8,7 @@ import java.lang.reflect.Proxy
 class SelectionTest {
     private class Preferences {
         val values=mutableMapOf<String, Any?>()
+        var failNextCommit=false
         @Suppress("UNCHECKED_CAST")
         fun <T> proxy(type: Class<T>, handler: (String, Array<out Any?>)->Any?): T =
             Proxy.newProxyInstance(type.classLoader,arrayOf(type)) { _, method, args ->
@@ -28,7 +29,10 @@ class SelectionTest {
                 when(name) {
                     "putString","putInt","putLong","putFloat","putBoolean" -> { changes[args[0] as String]=args[1]; result }
                     "remove" -> { changes[args[0] as String]=null; result }
-                    "apply" -> { for((k,v) in changes) if(v==null) values.remove(k) else values[k]=v; null }
+                    "apply","commit" -> {
+                        for((k,v) in changes) if(v==null) values.remove(k) else values[k]=v
+                        if(name=="apply") null else (!failNextCommit).also { failNextCommit=false }
+                    }
                     else -> error("Unexpected editor call: $name")
                 }
             }
@@ -162,9 +166,9 @@ class SelectionTest {
         state.crop=crop; state.pages=pages
         assertFalse(state.saveSet("   "))
         assertFalse(state.saveSet("x".repeat(81)))
-        assertTrue(state.saveSet("  周回 | 1 😀  "))
+        assertTrue(state.saveSet("  周回 | 1 😀  ",1234))
         val reopened=OverlayState(storage.prefs){}
-        assertEquals(listOf(SavedSet("周回 | 1 😀","content://image/1",crop,pages)),reopened.savedSets)
+        assertEquals(listOf(SavedSet("周回 | 1 😀","content://image/1",crop,pages,1234)),reopened.savedSets)
         reopened.selectImage("content://image/2")
         reopened.opacity=.5f
         val previous=reopened.selection
@@ -210,8 +214,76 @@ class SelectionTest {
     @Test fun malformedSetRecordsAreSkippedWithoutHarmingValidOne() {
         val set=SavedSet("名前|\n2","content://image/a|b",Crop(),PageLayout.even(2).withOverlap(50))
         val valid=SavedSetCodec.encode(listOf(set))
-        val broken=listOf("wrong","v1|!|!",valid.replace("v1|","v2|"),valid.replace("|0.0|","|NaN|"))
+        val broken=listOf("wrong","v1|!|!",valid.replace("v2|","v3|"),valid.replace("|0.0|","|NaN|"))
         assertEquals(listOf(set),SavedSetCodec.decode((broken+valid+valid).joinToString("\n")))
         assertTrue(SavedSetCodec.decode("").isEmpty())
+    }
+    @Test fun renamePreservesTimestampAndUriAndRejectsDuplicates() {
+        val released=mutableListOf<String>()
+        val state=OverlayState(Preferences().prefs){released.add(it)}
+        state.selectImage("content://image/1"); state.saveSet("First",100)
+        state.saveSet("Other",200)
+        assertFalse(state.renameSet("missing","renamed"))
+        assertFalse(state.renameSet("First","Other"))
+        assertFalse(state.renameSet("First"," "))
+        assertFalse(state.renameSet("First","x".repeat(81)))
+        assertTrue(state.renameSet("First","First"))
+        assertTrue(state.renameSet("First"," Renamed "))
+        val set=state.savedSets.first { it.name=="Renamed" }
+        assertEquals(100L,set.savedAtMillis)
+        assertEquals("content://image/1",set.uri)
+        assertTrue(released.isEmpty())
+        assertFalse(state.savedSets.any { it.name=="First" })
+    }
+    @Test fun updateReplacesEditingStateAndTimestampOnlyForExistingName() {
+        val state=OverlayState(Preferences().prefs){}
+        assertFalse(state.updateSet("unknown",100))
+        state.selectImage("content://image/1"); state.saveSet("set",100)
+        state.pages=PageLayout.even(4).withOverlap(20)
+        state.crop=Crop(.1f,.2f)
+        assertTrue(state.updateSet("set",200))
+        assertEquals(SavedSet("set","content://image/1",state.crop,state.pages,200),state.savedSets.single())
+        assertFalse(state.updateSet("unknown",300))
+        state.clearSelection()
+        assertFalse(state.updateSet("set",400))
+        assertEquals(200L,state.savedSets.single().savedAtMillis)
+    }
+    @Test fun legacyRecordsKeepUnknownDateAndRemainReadableAfterRename() {
+        val old=SavedSet("旧セット","content://image/1",Crop(),PageLayout.even(2))
+        val modern=SavedSetCodec.encode(listOf(old.copy(savedAtMillis=100)))
+        val legacy=modern.substringBeforeLast('|').replaceFirst("v2|","v1|")
+        val prefs=Preferences().apply { values["savedSets"]=legacy }
+        val state=OverlayState(prefs.prefs){}
+        assertEquals(old,state.savedSets.single())
+        assertTrue(state.renameSet("旧セット","新セット"))
+        assertEquals(old.copy(name="新セット"),state.savedSets.single())
+        assertTrue(state.restoreSet("新セット"))
+        assertTrue(state.updateSet("新セット",200))
+        assertEquals(200L,state.savedSets.single().savedAtMillis)
+    }
+    @Test fun searchIsCaseInsensitiveAndSortsNewestFirstWithUnknownLast() {
+        val base=SavedSet("Alpha","content://image/1",Crop(),PageLayout.even(1))
+        val sets=listOf(base,base.copy(name="beta",savedAtMillis=200),base.copy(name="ALPHA newer",savedAtMillis=300),base.copy(name="alpha other",savedAtMillis=200))
+        assertEquals(listOf("ALPHA newer","alpha other","Alpha"),findSavedSets(sets,"  aLPhA ").map { it.name })
+        assertEquals(listOf("ALPHA newer","alpha other","beta","Alpha"),findSavedSets(sets,"").map { it.name })
+        assertTrue(findSavedSets(sets,"unknown").isEmpty())
+    }
+    @Test fun failedSetCommitDoesNotReleasePermissionOrLoseRecord() {
+        val prefs=Preferences()
+        val released=mutableListOf<String>()
+        val state=OverlayState(prefs.prefs){released.add(it)}
+        state.selectImage("content://image/1"); assertTrue(state.saveSet("set",100))
+        state.selectImage("content://image/2")
+        prefs.failNextCommit=true
+        assertFalse(state.updateSet("set",200))
+        assertEquals("content://image/1",state.savedSets.single().uri)
+        prefs.failNextCommit=true
+        assertFalse(state.renameSet("set","renamed"))
+        assertEquals("set",state.savedSets.single().name)
+        prefs.failNextCommit=true
+        assertFalse(state.deleteSet("set"))
+        assertTrue(released.isEmpty())
+        assertTrue(state.deleteSet("set"))
+        assertEquals(listOf("content://image/1"),released)
     }
 }

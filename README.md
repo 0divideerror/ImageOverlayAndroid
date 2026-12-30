@@ -6,7 +6,7 @@ Android用のシンプルな画像オーバーレイアプリです。攻略メ�
 
 ![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.4.0-335E55)
+![Version](https://img.shields.io/badge/version-1.5.0-335E55)
 ![License](https://img.shields.io/badge/license-non--commercial-blue)
 
 ## デモ
@@ -26,7 +26,7 @@ Android用のシンプルな画像オーバーレイアプリです。攻略メ�
 - **閉じるボタンの自動非表示** — 画像をタップすると右上に×が現れ、2.5秒後に隠れます。
 - **設定の保存** — 選択画像、トリミング、透明度、表示位置・サイズを端末内に保存します。
 
-- **マイセット** — 画像・トリミング・ページ分割（重なりと現在ページを含む）を名前付きで端末内に保存・復元。元画像はコピー・削除しません。
+- **マイセット** — 画像・トリミング・ページ分割（重なりと現在ページを含む）を名前付きで端末内に保存・復元。独立した一覧画面で検索、名前変更、更新、削除ができ、保存日時と画像プレビューも確認できます。元画像はコピー・削除しません。
 
 通信権限やストレージ全体のアクセス権限は要求しません。画像や設定を外部に送信する機能はありません。
 
@@ -84,6 +84,16 @@ gradle testDebugUnitTest jacocoDebugUnitTestReport lintDebug assembleDebug
 GitHub Actionsでもテスト・Lint・APKビルドを実行し、JaCoCoのHTML・XMLカバレッジをArtifactsに保存します。デバッグAPKは [Actions](../../actions) のArtifactsから取得できます（実行成功後）。
 
 開発版のアプリIDは `io.github.zerodivideerror.imageoverlay.preview`、リリース版は `io.github.zerodivideerror.imageoverlay` です。旧版との共存も可能です。デバッグ署名はrunnerごとに変わり得るため、継続利用には同一のリリース署名を推奨します。
+
+### Android E2E テスト
+別途 API キーは不要です。専用の破棄可能な Android エミュレーター（API 35、起動済み）へデバッグAPKをインストールし、Python・Pillow・ADBで実際の画面操作を検証します。テストはエミュレーター内のデバッグアプリの設定を書き換えるため、普段使用する端末では実行しないでください。
+
+```bash
+adb install -g app/build/outputs/apk/debug/app-debug.apk
+python scripts/capture_demo.py --e2e-only
+```
+
+GitHub Actions の **Android E2E and demo** では、画像選択、トリミング、ページ送り、選択解除、言語切替、マイセットの更新・名前変更・検索・復元・削除・元画像消失を検証し、同じ実行でデモを撮影します。
 
 ### リリース署名
 一度だけキーストアを作成（JDKのkeytool、または別の安全な環境で生成）し、ファイルとパスワードを安全にバックアップする。秘密鍵をGitにコミットしないこと。

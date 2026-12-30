@@ -165,71 +165,82 @@ class MainActivity : Activity() {
         updatePreview()
     }
     private fun showMySets() {
-        val sets=state.savedSets.sortedBy { it.name.lowercase() }
-        val builder=android.app.AlertDialog.Builder(this).setTitle(R.string.my_sets)
-            .setNegativeButton(android.R.string.cancel,null)
-            .setPositiveButton(R.string.save_current_set) { _,_ -> nameCurrentSet() }
-        if(sets.isEmpty()) builder.setMessage(R.string.no_sets)
-        else builder.setItems(sets.map { it.name }.toTypedArray()) { _,index -> setActions(sets[index]) }
-        val dialog=builder.show()
-        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).isEnabled=state.uri!=null && bitmapSelection==state.selection && bitmap!=null
+        cancelSavedSetLoad()
+        @Suppress("DEPRECATION")
+        startActivityForResult(Intent(this,MySetsActivity::class.java)
+            .putExtra(MySetsActivity.EXTRA_EDIT_REVISION,if(bitmap!=null && bitmapSelection==state.selection) state.selection?.revision ?: -1L else -1L),
+            MySetsActivity.REQUEST)
     }
-    private fun nameCurrentSet() {
-        val field=EditText(this).apply {
-            hint=getString(R.string.set_name)
-            isSingleLine=true
-            filters=arrayOf(android.text.InputFilter.LengthFilter(SavedSetCodec.MAX_NAME_LENGTH))
+    private var requestedSetName: String?=null
+    private var savedSetJob: java.util.concurrent.Future<*>?=null
+    private var savedSetGeneration=0
+    private fun cancelSavedSetLoad() {
+        savedSetGeneration++
+        savedSetJob?.cancel(true); savedSetJob=null
+        worker.purge()
+    }
+    /** Decode first: a stale/deleted saved image must not discard the current editing session. */
+    private fun loadNamedSet(name: String) {
+        val set=state.savedSets.firstOrNull { it.name==name } ?: run {
+            setStatus(R.string.set_missing)
+            Toast.makeText(this,R.string.set_missing,Toast.LENGTH_LONG).show()
+            recoverPreviousPreview()
+            return
         }
-        val container=FrameLayout(this).apply {
-            setPadding(dp(24),dp(6),dp(24),0)
-            addView(field,FrameLayout.LayoutParams(-1,-2))
-        }
-        val dialog=android.app.AlertDialog.Builder(this)
-            .setTitle(R.string.save_current_set).setView(container)
-            .setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.save,null).create()
-        dialog.setOnShowListener {
-            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val name=field.text.toString().trim()
-                if(name.isEmpty()) { field.error=getString(R.string.set_name_required); return@setOnClickListener }
-                if(state.savedSets.any { it.name==name }) {
-                    android.app.AlertDialog.Builder(this)
-                        .setMessage(getString(R.string.overwrite_set,name))
-                        .setNegativeButton(android.R.string.cancel,null)
-                        .setPositiveButton(R.string.save) { _,_ -> if(saveNamedSet(name)) dialog.dismiss() }
-                        .show()
-                } else if(saveNamedSet(name)) dialog.dismiss()
+        cancelSavedSetLoad()
+        // A previous preview completion must not clear the selection during a new set load.
+        generation++; job?.cancel(true); worker.purge(); job=null; loadingSelection=null
+        val token=savedSetGeneration
+        val previous=state.selection
+        setStatus(R.string.loading_set)
+        val ctx=applicationContext
+        val activity=java.lang.ref.WeakReference(this)
+        val main=Handler(Looper.getMainLooper())
+        savedSetJob=worker.submit {
+            val result=runCatching { loadImage(ctx,set.uri,1024) }
+            main.post {
+                val target=activity.get()
+                if(target==null) result.getOrNull()?.recycle()
+                else target.completeSavedSetLoad(token,previous,set,result)
             }
         }
-        field.requestFocus()
-        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-        dialog.show()
-        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
     }
-    private fun saveNamedSet(name: String): Boolean {
-        val saved=state.uri!=null && bitmap!=null && bitmapSelection==state.selection && state.saveSet(name)
-        Toast.makeText(this,getString(if(saved) R.string.set_saved else R.string.set_save_error),Toast.LENGTH_SHORT).show()
-        return saved
+    private fun completeSavedSetLoad(token: Int,previous: ImageSelection?,set: SavedSet,result: Result<Bitmap>) {
+        if(isDestroyed || isFinishing || token!=savedSetGeneration) {
+            result.getOrNull()?.recycle(); return
+        }
+        savedSetJob=null
+        if(state.selection!=previous || state.savedSets.none { it==set }) {
+            result.getOrNull()?.recycle()
+            if(state.uri==null) { discardPreview(); setStatus(R.string.no_selection) }
+            else loadPreview()
+            return
+        }
+        result.onSuccess { decoded ->
+            discardPreview()
+            if(!state.restoreSet(set.name)) {
+                decoded.recycle(); setStatus(R.string.set_missing)
+                Toast.makeText(this,R.string.set_missing,Toast.LENGTH_LONG).show()
+                recoverPreviousPreview()
+                return@onSuccess
+            }
+            bitmap=decoded; bitmapSelection=state.selection
+            updatePreview()
+            setStatus(if(OverlayService.running) R.string.overlay_running else R.string.image_selected)
+            if(pendingShow) { pendingShow=false; requestShow() } else refreshOverlay()
+        }.onFailure {
+            val message=if(it is OutOfMemoryError) R.string.preview_memory_error else R.string.set_image_unavailable
+            setStatus(message)
+            Toast.makeText(this,message,Toast.LENGTH_LONG).show()
+            recoverPreviousPreview()
+        }
     }
-    private fun setActions(set: SavedSet) {
-        android.app.AlertDialog.Builder(this).setTitle(set.name)
-            .setMessage(R.string.set_actions_help)
-            .setPositiveButton(R.string.load_set) { _,_ ->
-                if(state.restoreSet(set.name)) {
-                    discardPreview()
-                    loadPreview()
-                } else setStatus(R.string.set_missing)
-            }
-            .setNeutralButton(R.string.delete_set) { _,_ ->
-                android.app.AlertDialog.Builder(this)
-                    .setMessage(getString(R.string.confirm_delete_set,set.name))
-                    .setNegativeButton(android.R.string.cancel,null)
-                    .setPositiveButton(R.string.delete_set) { _,_ ->
-                        state.deleteSet(set.name)
-                        showMySets()
-                    }.show()
-            }
-            .setNegativeButton(android.R.string.cancel,null)
-            .show()
+    private fun recoverPreviousPreview() {
+        if(state.uri==null) {
+            if(bitmap!=null || bitmapSelection!=null) discardPreview()
+            return
+        }
+        if(bitmap==null || bitmapSelection!=state.selection) loadPreview()
     }
     private fun languageName(choice: LanguageChoice): String = getString(when(choice) {
         LanguageChoice.SYSTEM -> R.string.language_system
@@ -263,6 +274,12 @@ class MainActivity : Activity() {
             else -> R.string.ready
         })
         permissionHelp.visibility=if(Settings.canDrawOverlays(this)) View.GONE else View.VISIBLE
+        requestedSetName?.let { name ->
+            requestedSetName=null
+            loadNamedSet(name)
+            return
+        }
+        if(savedSetJob!=null) return
         if(state.uri==null) {
             discardPreview()
         } else {
@@ -271,6 +288,7 @@ class MainActivity : Activity() {
     }
     override fun onSaveInstanceState(outState:Bundle) { outState.putBoolean("pendingShow",pendingShow); super.onSaveInstanceState(outState) }
     private fun pick() {
+        cancelSavedSetLoad()
         @Suppress("DEPRECATION")
         try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             type="image/*"; addCategory(Intent.CATEGORY_OPENABLE)
@@ -291,6 +309,8 @@ class MainActivity : Activity() {
             state.selectImage(uri.toString())
             updatePreview()
             loadPreview()
+        } else if(requestCode==MySetsActivity.REQUEST && resultCode==RESULT_OK) {
+            requestedSetName=data?.getStringExtra(MySetsActivity.EXTRA_NAME)
         } else if(requestCode==101) {
             if(!Settings.canDrawOverlays(this)) { pendingShow=false; updateOverlayToggle(); setStatus(R.string.permission_denied) }
         }
@@ -358,6 +378,7 @@ class MainActivity : Activity() {
     }
     private fun refreshOverlay() { if(OverlayService.running && Settings.canDrawOverlays(this)) showService() }
     private fun discardPreview() {
+        cancelSavedSetLoad()
         generation++
         job?.cancel(true); worker.purge(); job=null
         loadingSelection=null
@@ -379,41 +400,49 @@ class MainActivity : Activity() {
         val ticket=++generation
         val reuse=bitmapSelection==selection && bitmap!=null
         job?.cancel(true); worker.purge()
+        val ctx=applicationContext
+        val activity=java.lang.ref.WeakReference(this)
+        val main=Handler(Looper.getMainLooper())
         job=worker.submit {
             val result=runCatching {
-                if(reuse) { checkImageReadable(applicationContext,selection.uri); null }
-                else loadImage(applicationContext,selection.uri,1024)
+                if(reuse) { checkImageReadable(ctx,selection.uri); null }
+                else loadImage(ctx,selection.uri,1024)
             }
-            runOnUiThread {
-                if(ticket!=generation || isDestroyed) { result.getOrNull()?.recycle(); return@runOnUiThread }
-                loadingSelection=null
-                if(state.selection!=selection) {
-                    result.getOrNull()?.recycle()
-                    if(state.uri==null) {
-                        pendingShow=false
-                        discardPreview()
-                        setStatus(R.string.image_unavailable)
-                    }
-                    return@runOnUiThread
-                }
-                result.onSuccess { next ->
-                    val changed=bitmapSelection!=selection
-                    if(next!=null) { bitmap=next; bitmapSelection=selection }
-                    updatePreview()
-                    setStatus(if(OverlayService.running) R.string.overlay_running else R.string.image_selected)
-                    if(pendingShow) {
-                        pendingShow=false
-                        requestShow()
-                    } else if(changed) refreshOverlay()
-                }.onFailure {
-                    if(it is OutOfMemoryError) {
-                        pendingShow=false
-                        stopService(Intent(this,OverlayService::class.java))
-                        discardPreview()
-                        setStatus(R.string.preview_memory_error)
-                    } else clearSelection(R.string.image_missing)
-                }
+            main.post {
+                val target=activity.get()
+                if(target==null) result.getOrNull()?.recycle()
+                else target.completePreviewLoad(ticket,selection,result)
             }
+        }
+    }
+    private fun completePreviewLoad(ticket: Int,selection: ImageSelection,result: Result<Bitmap?>) {
+        if(ticket!=generation || isDestroyed) { result.getOrNull()?.recycle(); return }
+        job=null; loadingSelection=null
+        if(state.selection!=selection) {
+            result.getOrNull()?.recycle()
+            if(state.uri==null) {
+                pendingShow=false
+                discardPreview()
+                setStatus(R.string.image_unavailable)
+            }
+            return
+        }
+        result.onSuccess { next ->
+            val changed=bitmapSelection!=selection
+            if(next!=null) { bitmap=next; bitmapSelection=selection }
+            updatePreview()
+            setStatus(if(OverlayService.running) R.string.overlay_running else R.string.image_selected)
+            if(pendingShow) {
+                pendingShow=false
+                requestShow()
+            } else if(changed) refreshOverlay()
+        }.onFailure {
+            if(it is OutOfMemoryError) {
+                pendingShow=false
+                stopService(Intent(this,OverlayService::class.java))
+                discardPreview()
+                setStatus(R.string.preview_memory_error)
+            } else clearSelection(R.string.image_missing)
         }
     }
     private fun requestPreviewRegion(region: PreviewRegion?) {
@@ -422,13 +451,20 @@ class MainActivity : Activity() {
         if(region==null) { preview.setTile(null); return }
         val selection=state.selection ?: return
         if(bitmapSelection!=selection || isDestroyed || tileWorker.isShutdown) return
+        val ctx=applicationContext
+        val activity=java.lang.ref.WeakReference(this)
+        val main=Handler(Looper.getMainLooper())
         tileJob=tileWorker.submit {
-            val result=runCatching { loadPreviewRegion(applicationContext,selection,region) }
-            runOnUiThread {
-                val decoded=result.getOrNull() ?: return@runOnUiThread
-                if(ticket!=tileGeneration || isDestroyed || state.selection!=selection) {
+            val result=runCatching { loadPreviewRegion(ctx,selection,region) }
+            main.post {
+                val decoded=result.getOrNull() ?: return@post
+                val target=activity.get()
+                if(target==null || ticket!=target.tileGeneration || target.isDestroyed || target.state.selection!=selection) {
                     decoded.bitmap.recycle()
-                } else preview.setTile(decoded)
+                } else {
+                    target.tileJob=null
+                    target.preview.setTile(decoded)
+                }
             }
         }
     }
@@ -504,11 +540,13 @@ class MainActivity : Activity() {
         getSharedPreferences("overlay",MODE_PRIVATE).registerOnSharedPreferenceChangeListener(selectionListener)
     }
     override fun onStop() {
+        cancelSavedSetLoad()
         OverlayService.removeRunningObserver(overlayObserver)
         getSharedPreferences("overlay",MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(selectionListener)
         super.onStop()
     }
     override fun onDestroy() {
+        cancelSavedSetLoad()
         generation++; job?.cancel(true); worker.shutdownNow()
         tileGeneration++; tileJob?.cancel(true); tileWorker.shutdownNow()
         preview.setImage(null,Crop(),1f); bitmap=null

@@ -82,4 +82,24 @@
     <string name="set_actions_help">Restore the saved image, crop and page layout.</string>
     <string name="confirm_delete_set">Delete %1$s? The original image will not be deleted.</string>
     <string name="set_missing">Saved set not found</string>
+    <string name="back">Back</string>
+    <string name="search_sets">Search my sets</string>
+    <string name="no_search_results">No matching sets.</string>
+    <string name="saved_at">Saved: %1$s</string>
+    <string name="date_unknown">Unknown (older version)</string>
+    <string name="rename_set">Rename</string>
+    <string name="update_set">Update</string>
+    <string name="rename_set_action">Rename %1$s</string>
+    <string name="update_set_action">Update %1$s</string>
+    <string name="delete_set_action">Delete %1$s</string>
+    <string name="set_renamed">Set renamed</string>
+    <string name="set_name_conflict">That name is already in use.</string>
+    <string name="confirm_update_set">Update %1$s with the current crop and page layout?</string>
+    <string name="confirm_replace_set">Replace %1$s with the currently selected image and editing settings?</string>
+    <string name="loading_set">Loading image…</string>
+    <string name="set_thumbnail">Saved image preview</string>
+    <string name="set_image_unavailable">The original image was deleted or cannot be accessed. Check the image or update the set.</string>
+    <string name="saving_set">Saving…</string>
+    <string name="set_write_error">Could not save the change. Please try again.</string>
+    <string name="open_set_action">Preview %1$s. %2$s. %3$s</string>
 </resources>

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Capture real ImageOverlay debug-app pixels on a clean Android emulator."""
+import argparse
 import io
 import pathlib
 import re
@@ -10,7 +11,11 @@ from PIL import Image, ImageDraw, ImageFont
 
 PKG = "io.github.zerodivideerror.imageoverlay.preview"
 OUT = pathlib.Path("docs/demo")
-OUT.mkdir(parents=True, exist_ok=True)
+parser=argparse.ArgumentParser(description="Run Android E2E tests on a disposable emulator")
+parser.add_argument("--e2e-only",action="store_true",help="Skip screenshot and video recording")
+E2E_ONLY=parser.parse_args().e2e_only
+if not E2E_ONLY:
+    OUT.mkdir(parents=True, exist_ok=True)
 
 def adb(*args, data=None):
     return subprocess.run(["adb", *args], input=data, check=True,
@@ -25,12 +30,12 @@ def tap(x, y):
 def swipe(x, y, x2, y2):
     shell(f"input swipe {round(x)} {round(y)} {round(x2)} {round(y2)} 850")
 
-def bounds(attr, value):
+def bounds(attr, value, prefix=False):
     for _ in range(6):
         shell("uiautomator dump /sdcard/window.xml")
         root = ET.fromstring(shell("cat /sdcard/window.xml"))
         for node in root.iter("node"):
-            if node.get(attr) == value:
+            if (node.get(attr,"").startswith(value) if prefix else node.get(attr)==value):
                 return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
         time.sleep(1)
     raise RuntimeError(f"UI element not found: {value}")
@@ -67,6 +72,7 @@ def pref_values():
     return {e.get("name"): e.get("value", e.text) for e in root}
 
 def screenshot(name):
+    if E2E_ONLY: return
     data = adb("exec-out", "screencap", "-p")
     image = Image.open(io.BytesIO(data))
     image.load()
@@ -100,6 +106,9 @@ def demo_image(tall=True):
     image.save(buf, format="PNG")
     return buf.getvalue()
 
+# Guard against accidentally overwriting app settings on a user's physical device.
+if shell("getprop ro.kernel.qemu").decode().strip()!="1":
+    raise RuntimeError("E2E tests require a disposable Android emulator")
 # Test data is private to this disposable debug app. No real account or user photo.
 shell("wm size 720x1560")
 shell("wm density 240")
@@ -131,7 +140,7 @@ plus = bounds("content-desc","ページ数を増やす")
 zoom_plus = bounds("content-desc","プレビュー拡大")
 zoom_reset = bounds("text","全体表示")
 time.sleep(1)
-record = subprocess.Popen(["adb", "shell", "screenrecord", "--bit-rate", "2500000",
+record = None if E2E_ONLY else subprocess.Popen(["adb", "shell", "screenrecord", "--bit-rate", "2500000",
                            "--time-limit", "45", "/sdcard/imageoverlay-demo.mp4"])
 try:
     time.sleep(1.5)
@@ -300,22 +309,63 @@ press("マイセット")
 press("現在の設定を保存")
 shell("input text DemoSet")
 press("保存")
-time.sleep(.5)
+bounds("content-desc","DemoSet のプレビュー",prefix=True)
 assert "savedSets" in pref_values()
+tap_bounds(bounds("content-desc","戻る"))
 tap_bounds(bounds("content-desc","画像の選択を解除"))
 assert_no_selection()
 press("マイセット")
-press("DemoSet")
+tap_bounds(bounds("content-desc","DemoSet のプレビュー",prefix=True))
+bounds("text","保存時の画像・トリミング・ページ分割を復元します。")
 press("読み込み")
 bounds("text","画像を選択しました")
 restored=pref_values()
 for key in ("uri","pageCuts","pageOverlap","pageIndex"):
     assert restored[key]==saved_page_settings[key],key
+# Change page count and update directly from the card.
+tap_bounds(bounds("content-desc","ページ数を増やす"))
+updated=pref_values()
 press("マイセット")
-press("DemoSet")
-press("削除")
-press("削除")
+before_update=pref_values()["savedSets"]
+tap_bounds(bounds("content-desc","DemoSet を更新"))
+press("更新")
+for _ in range(20):
+    if pref_values()["savedSets"]!=before_update: break
+    time.sleep(.3)
+else: raise AssertionError("Set update did not persist")
+tap_bounds(bounds("content-desc","DemoSet の名前変更"))
+shell("input keyevent KEYCODE_MOVE_END")
+for _ in range(len("DemoSet")):
+    shell("input keyevent KEYCODE_DEL")
+shell("input text DemoRenamed")
+press("保存")
+bounds("content-desc","DemoRenamed のプレビュー",prefix=True)
+# Search by name, including a no-results state.
+tap_bounds(bounds("text","マイセットを検索"))
+shell("input text ZZZ")
+bounds("text","該当するマイセットはありません。")
+for _ in range(3):
+    shell("input keyevent KEYCODE_DEL")
+shell("input text DemoRenamed")
+bounds("content-desc","DemoRenamed のプレビュー",prefix=True)
 shell("input keyevent KEYCODE_BACK")
-assert pref_values()["uri"]==saved_page_settings["uri"]
+tap_bounds(bounds("content-desc","DemoRenamed のプレビュー",prefix=True))
+bounds("text","保存時の画像・トリミング・ページ分割を復元します。")
+press("読み込み")
+bounds("text","画像を選択しました")
+assert pref_values()["pageCuts"]==updated["pageCuts"]
+# A removed original is reported in the lazy detail preview; the card remains deletable.
+tap_bounds(bounds("content-desc","画像の選択を解除"))
+assert_no_selection()
+shell(f"run-as {PKG} rm files/demo.png")
+press("マイセット")
+tap_bounds(bounds("content-desc","DemoRenamed のプレビュー",prefix=True))
+bounds("text","元画像が削除されたか、アクセスできません。元画像を確認するか、セットを更新してください。")
+shell("input keyevent KEYCODE_BACK")
+tap_bounds(bounds("content-desc","DemoRenamed を削除"))
+press("削除")
+bounds("text","保存したマイセットはありません。")
+shell("input keyevent KEYCODE_BACK")
+assert_no_selection()
 assert not pref_values().get("savedSets")
-print("PASS: saved set restores source, page layout and overlap, and deletion preserves active selection")
+print("PASS: saved set search, rename, update, missing source and deletion")
