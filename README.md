@@ -6,7 +6,7 @@ Android用のシンプルな画像オーバーレイアプリです。攻略メ�
 
 ![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.2.1-335E55)
+![Version](https://img.shields.io/badge/version-1.2.2-335E55)
 ![License](https://img.shields.io/badge/license-non--commercial-blue)
 
 ## デモ
@@ -51,7 +51,7 @@ Android用のシンプルな画像オーバーレイアプリです。攻略メ�
 | ページ切り替え | オーバーレイをタップして‹／›を押す |
 | オーバーレイの位置・サイズ | 画像をドラッグ／2本指でピンチ |
 | 選択画像を解除 | 「画像の選択を解除」を押す（元画像は削除しません） |
-| オーバーレイを閉じる | 画像をタップして×を押す、または通知・アプリ画面の表示トグルから終了 |
+| オーバーレイを閉じる | 画像をタップして×を押す、または通知・アプリ画面の赤い表示終了ボタンから終了 |
 | 下のアプリを操作 | タッチ透過を有効化（解除は通知またはアプリ画面から） |
 
 ### Androidの制約

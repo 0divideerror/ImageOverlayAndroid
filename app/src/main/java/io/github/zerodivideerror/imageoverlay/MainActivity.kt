@@ -46,6 +46,9 @@ class MainActivity : Activity() {
     private val bg=0xFFF6F7F3.toInt()
     private val ink=0xFF162B25.toInt()
     private val green=0xFF335E55.toInt()
+    private val stopRed=0xFF9D3D39.toInt()
+    private val warningYellow=0xFFF2D58C.toInt()
+    private val warningInk=0xFF543A08.toInt()
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,9 +74,9 @@ class MainActivity : Activity() {
         body.addView(button("画像を選択",false) { pick() },spacing(-1,dp(52),12))
         overlayToggle=button("オーバーレイ表示",true) { toggleOverlay() }
         body.addView(overlayToggle,spacing(-1,dp(56),8))
-        clearImage=button("画像の選択を解除",false) { clearSelection("画像の選択を解除しました") }
+        clearImage=warningButton("画像の選択を解除") { clearSelection("画像の選択を解除しました") }
         body.addView(clearImage,spacing(-1,dp(48),22))
-        resetCrop=button("トリミングを解除",false) { state.crop=Crop(); updatePreview(); refreshOverlay() }
+        resetCrop=warningButton("トリミングを解除") { state.crop=Crop(); updatePreview(); refreshOverlay() }
         body.addView(resetCrop,spacing(-1,dp(48),6))
         preview=CropPreview(this).apply {
             background=rounded(0xFFE5EAE5.toInt(),16); clipToOutline=true
@@ -175,6 +178,7 @@ class MainActivity : Activity() {
         if(!::overlayToggle.isInitialized) return
         val active=OverlayService.running || pendingShow || startRequested
         overlayToggle.text=if(active) "表示を終了" else "オーバーレイ表示"
+        (overlayToggle.background as? GradientDrawable)?.setColor(if(active) stopRed else green)
         overlayToggle.isEnabled=active || state.uri!=null
         overlayToggle.alpha=if(overlayToggle.isEnabled) 1f else .45f
     }
@@ -337,6 +341,10 @@ class MainActivity : Activity() {
         text=t; isAllCaps=false; textSize=16f; setTextColor(if(primary) Color.WHITE else green)
         background=rounded(if(primary) green else 0xFFE4EBE4.toInt(),12)
         setOnClickListener { action() }
+    }
+    private fun warningButton(t:String,action:()->Unit)=button(t,false,action).apply {
+        background=rounded(warningYellow,12)
+        setTextColor(warningInk)
     }
     private fun spacing(w:Int,h:Int,top:Int)=LinearLayout.LayoutParams(w,h).apply { topMargin=dp(top) }
     private val selectionListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
