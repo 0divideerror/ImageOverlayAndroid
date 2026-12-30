@@ -7,6 +7,8 @@ on:
     paths:
       - '.github/workflows/demo.yml'
       - 'scripts/capture_demo.py'
+      - 'app/src/main/**'
+      - 'app/build.gradle.kts'
 
 concurrency:
   group: imageoverlay-demo
@@ -71,7 +73,13 @@ jobs:
           name: ImageOverlay-demo
           path: docs/demo/
       - name: Update README with recorded demo
+        env:
+          RECORDED_COMMIT: ${{ github.sha }}
         run: |
+          if [ "$(git rev-parse HEAD)" != "$RECORDED_COMMIT" ]; then
+            echo "Source changed since capture; leaving current README unchanged."
+            exit 0
+          fi
           python3 - <<'PY'
           from pathlib import Path
           p = Path("README.md")
