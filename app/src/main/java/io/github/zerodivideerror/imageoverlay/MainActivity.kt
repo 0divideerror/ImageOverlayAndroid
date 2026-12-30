@@ -1,0 +1,280 @@
+package io.github.zerodivideerror.imageoverlay
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.*
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.*
+import android.provider.Settings
+import android.view.*
+import android.widget.*
+
+class MainActivity : Activity() {
+    private lateinit var state: OverlayState
+    private lateinit var preview: CropPreview
+    private lateinit var permissionHelp: Button
+    private lateinit var status: TextView
+    private lateinit var clearImage: Button
+    private lateinit var pageMinus: Button
+    private lateinit var pagePlus: Button
+    private lateinit var pageCount: TextView
+    private lateinit var pass: Switch
+    private lateinit var opacityValue: TextView
+    private lateinit var opacity: SeekBar
+    private var bitmap: Bitmap?=null
+    private var bitmapSelection: ImageSelection?=null
+    private var loadingSelection: ImageSelection?=null
+    private var job: java.util.concurrent.Future<*>?=null
+    private var pendingShow=false
+    private var syncing=false
+    private var generation=0
+    private val worker=java.util.concurrent.ThreadPoolExecutor(1,1,0L,java.util.concurrent.TimeUnit.MILLISECONDS,java.util.concurrent.LinkedBlockingQueue())
+    private val bg=0xFFF6F7F3.toInt()
+    private val ink=0xFF162B25.toInt()
+    private val green=0xFF335E55.toInt()
+
+    override fun onCreate(savedInstanceState:Bundle?) {
+        super.onCreate(savedInstanceState)
+        state=OverlayState(this)
+        pendingShow=savedInstanceState?.getBoolean("pendingShow") ?: false
+        val scroll=ScrollView(this).apply { setBackgroundColor(bg); setFillViewport(true) }
+        val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(20),dp(24),dp(20),dp(24)) }
+        scroll.addView(body)
+        if(Build.VERSION.SDK_INT>=30) scroll.setOnApplyWindowInsetsListener { v,insets ->
+            val bars=insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            v.setPadding(bars.left,bars.top,bars.right,bars.bottom); insets
+        }
+        setContentView(scroll)
+        body.addView(label("ImageOverlay",30,true))
+        body.addView(label("画像を選択して、他のアプリの上に表示。",14))
+        status=label("",13)
+        body.addView(status,spacing(-1,-2,12))
+        permissionHelp=button("アプリ情報を開く",false) {
+            runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$packageName"))) }
+                .onFailure { status.text="アプリ情報を開けませんでした" }
+        }
+        body.addView(permissionHelp,spacing(-1,dp(48),6))
+        preview=CropPreview(this).apply {
+            background=rounded(0xFFE5EAE5.toInt(),16); clipToOutline=true
+            onCropCommitted={ crop -> state.crop=crop; refreshOverlay() }
+            onPagesCommitted={ layout -> state.pages=layout; updatePreview(); refreshOverlay() }
+        }
+        body.addView(preview,spacing(-1,dp(320),14))
+        body.addView(label("枠の角・辺をドラッグして切り抜き範囲を変更。枠の内側をドラッグで移動。",13),spacing(-1,-2,8))
+        val paging=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        pageMinus=button("−",false) { changePageCount(-1) }.apply { contentDescription="ページ数を減らす" }
+        pagePlus=button("＋",false) { changePageCount(1) }.apply { contentDescription="ページ数を増やす" }
+        pageCount=label("",14,true).apply { gravity=Gravity.CENTER }
+        paging.addView(pageMinus,LinearLayout.LayoutParams(dp(48),dp(44)))
+        paging.addView(pageCount,LinearLayout.LayoutParams(0,dp(44),1f))
+        paging.addView(pagePlus,LinearLayout.LayoutParams(dp(48),dp(44)))
+        body.addView(paging,spacing(-1,dp(48),8))
+        body.addView(label("縦方向にページ分割。緑の境界をドラッグして調整できます。",13),spacing(-1,-2,4))
+        body.addView(button("トリミングを解除",false) { state.crop=Crop(); updatePreview(); refreshOverlay() },spacing(-1,dp(48),6))
+        body.addView(button("画像を選択",false) { pick() },spacing(-1,dp(52),12))
+        clearImage=button("画像の選択を解除",false) { clearSelection("画像の選択を解除しました") }
+        body.addView(clearImage,spacing(-1,dp(48),6))
+        body.addView(button("オーバーレイ表示",true) { requestShow() },spacing(-1,dp(56),8))
+        body.addView(button("表示を終了",false) { pendingShow=false; stopService(Intent(this,OverlayService::class.java)); status.text="表示を終了しました" },spacing(-1,dp(48),6))
+        body.addView(label("透過率",18,true),spacing(-1,-2,20))
+        opacityValue=label("",14)
+        body.addView(opacityValue)
+        opacity=SeekBar(this).apply { max=90; progress=((state.opacity-.1f)*100).toInt().coerceIn(0,90) }
+        body.addView(opacity)
+        opacity.setOnSeekBarChangeListener(onSeek({ p -> state.opacity=(p+10)/100f; updatePreview(); opacityValue.text="${p+10}%" }, { refreshOverlay() }))
+        pass=Switch(this).apply {
+            text="タッチ透過"; setTextColor(ink); isChecked=state.passThrough
+            setOnCheckedChangeListener { _,checked -> if(!syncing) { state.passThrough=checked; if(checked) requestNotifications(); refreshOverlay() } }
+        }
+        body.addView(pass,spacing(-1,dp(50),8))
+        body.addView(label("透過中は下のアプリを操作できます。通知またはこの画面で解除できます。透過中はAndroidの制約により画像の不透明度が制限されます。",13))
+        body.addView(button("表示位置・サイズをリセット",false) { state.geometry=null; refreshOverlay(); Toast.makeText(this,"表示位置とサイズをリセットしました",Toast.LENGTH_SHORT).show() },spacing(-1,dp(48),8))
+        body.addView(label("操作：1本指で移動・2本指で拡縮・タップで×とページ送りを表示。",13),spacing(-1,-2,14))
+        updatePreview()
+    }
+    override fun onResume() {
+        super.onResume()
+        if(!::state.isInitialized) return
+        syncing=true; pass.isChecked=state.passThrough; syncing=false
+        updatePreview()
+        status.text=when {
+            state.uri==null -> "画像が選択されていません"
+            !Settings.canDrawOverlays(this) -> "表示には「他のアプリの上に重ねて表示」の許可が必要です"
+            OverlayService.running -> "オーバーレイ表示中"
+            else -> "表示できます"
+        }
+        permissionHelp.visibility=if(Settings.canDrawOverlays(this)) View.GONE else View.VISIBLE
+        if(state.uri==null) {
+            discardPreview()
+        } else {
+            loadPreview()
+        }
+    }
+    override fun onSaveInstanceState(outState:Bundle) { outState.putBoolean("pendingShow",pendingShow); super.onSaveInstanceState(outState) }
+    private fun pick() {
+        @Suppress("DEPRECATION")
+        try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            type="image/*"; addCategory(Intent.CATEGORY_OPENABLE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        },100) } catch(e: Exception) { status.text="画像選択画面を開けませんでした" }
+    }
+    @Deprecated("Activity result API")
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==100 && resultCode==RESULT_OK) {
+            val uri=data?.data ?: return
+            try {
+                contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch(e:SecurityException) {
+                Toast.makeText(this,"画像のアクセス許可を取得できませんでした",Toast.LENGTH_LONG).show(); return
+            }
+            discardPreview()
+            state.selectImage(uri.toString())
+            updatePreview()
+            loadPreview()
+        } else if(requestCode==101) {
+            if(!Settings.canDrawOverlays(this)) { pendingShow=false; status.text="権限が拒否されました。アプリ情報の右上メニューで「制限付き設定を許可」を確認してください。" }
+        }
+    }
+    private fun requestShow() {
+        if(state.uri==null) { pick(); return }
+        if(bitmapSelection!=state.selection || loadingSelection!=null) {
+            pendingShow=true
+            loadPreview()
+            return
+        }
+        if(!Settings.canDrawOverlays(this)) {
+            pendingShow=true
+            @Suppress("DEPRECATION")
+            try { startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:$packageName")),101) }
+            catch(e:Exception) { pendingShow=false; Toast.makeText(this,"設定画面を開けませんでした",Toast.LENGTH_LONG).show() }
+            return
+        }
+        requestNotifications()
+        showService()
+    }
+    private fun requestNotifications() {
+        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED &&
+            !getPreferences(MODE_PRIVATE).getBoolean("notificationAsked",false)) {
+            getPreferences(MODE_PRIVATE).edit().putBoolean("notificationAsked",true).apply()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),200)
+        }
+    }
+    private fun showService() {
+        try {
+            startForegroundService(Intent(this,OverlayService::class.java).setAction(OverlayService.SHOW))
+            status.text="オーバーレイを表示しています"
+        } catch(e:Exception) { Toast.makeText(this,"表示を開始できませんでした",Toast.LENGTH_LONG).show() }
+    }
+    private fun refreshOverlay() { if(OverlayService.running && Settings.canDrawOverlays(this)) showService() }
+    private fun discardPreview() {
+        generation++
+        job?.cancel(true); worker.purge(); job=null
+        loadingSelection=null
+        bitmapSelection=null
+        bitmap=null
+        updatePreview()
+    }
+    private fun clearSelection(message: String) {
+        pendingShow=false
+        stopService(Intent(this,OverlayService::class.java))
+        state.clearSelection()
+        discardPreview()
+        status.text=message
+    }
+    private fun loadPreview() {
+        val selection=state.selection ?: return
+        if(loadingSelection==selection) return
+        loadingSelection=selection
+        val ticket=++generation
+        val reuse=bitmapSelection==selection && bitmap!=null
+        job?.cancel(true); worker.purge()
+        job=worker.submit {
+            val result=runCatching {
+                if(reuse) { checkImageReadable(applicationContext,selection.uri); null }
+                else loadImage(applicationContext,selection.uri,1024)
+            }
+            runOnUiThread {
+                if(ticket!=generation || isDestroyed) { result.getOrNull()?.recycle(); return@runOnUiThread }
+                loadingSelection=null
+                if(state.selection!=selection) {
+                    result.getOrNull()?.recycle()
+                    if(state.uri==null) {
+                        pendingShow=false
+                        discardPreview()
+                        status.text="画像が利用できなくなりました。再選択してください。"
+                    }
+                    return@runOnUiThread
+                }
+                result.onSuccess { next ->
+                    val changed=bitmapSelection!=selection
+                    if(next!=null) { bitmap=next; bitmapSelection=selection }
+                    updatePreview()
+                    status.text=if(OverlayService.running) "オーバーレイ表示中" else "画像を選択しました"
+                    if(pendingShow) {
+                        pendingShow=false
+                        requestShow()
+                    } else if(changed) refreshOverlay()
+                }.onFailure {
+                    if(it is OutOfMemoryError) {
+                        pendingShow=false
+                        stopService(Intent(this,OverlayService::class.java))
+                        discardPreview()
+                        status.text="メモリ不足で画像を読み込めませんでした。再試行してください。"
+                    } else clearSelection("画像が削除されたか、読み取れません。再選択してください。")
+                }
+            }
+        }
+    }
+    private fun changePageCount(delta: Int) {
+        if(state.uri==null) return
+        state.pages=PageLayout.even(state.pages.count+delta)
+        updatePreview()
+        refreshOverlay()
+    }
+    private fun updatePreview() {
+        opacityValue.text="${(state.opacity*100).toInt()}%"
+        val layout=state.pages
+        preview.setImage(bitmap,state.crop,state.opacity,layout)
+        pageCount.text=if(layout.count==1) "ページ分割なし" else "${layout.count}ページ"
+        pageMinus.isEnabled=state.uri!=null && layout.count>1
+        pagePlus.isEnabled=state.uri!=null && layout.count<PageLayout.MAX_PAGES
+        pageMinus.alpha=if(pageMinus.isEnabled) 1f else .45f
+        pagePlus.alpha=if(pagePlus.isEnabled) 1f else .45f
+        clearImage.isEnabled=state.uri!=null
+        clearImage.alpha=if(clearImage.isEnabled) 1f else .45f
+    }
+    private fun onSeek(change:(Int)->Unit,stop:()->Unit)=object:SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(s:SeekBar,p:Int,fromUser:Boolean) { if(fromUser) change(p) }
+        override fun onStartTrackingTouch(s:SeekBar) {}
+        override fun onStopTrackingTouch(s:SeekBar) { stop() }
+    }
+    private fun label(t:String,size:Int,bold:Boolean=false)=TextView(this).apply { text=t; textSize=size.toFloat(); setTextColor(ink); if(bold) setTypeface(null,Typeface.BOLD) }
+    private fun rounded(color:Int,r:Int)=GradientDrawable().apply { setColor(color); cornerRadius=dp(r).toFloat() }
+    private fun button(t:String,primary:Boolean,action:()->Unit)=Button(this).apply {
+        text=t; isAllCaps=false; textSize=16f; setTextColor(if(primary) Color.WHITE else green)
+        background=rounded(if(primary) green else 0xFFE4EBE4.toInt(),12)
+        setOnClickListener { action() }
+    }
+    private fun spacing(w:Int,h:Int,top:Int)=LinearLayout.LayoutParams(w,h).apply { topMargin=dp(top) }
+    private val selectionListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if(key=="pageIndex" && ::preview.isInitialized) updatePreview()
+        if(key=="uri" && state.uri==null && ::preview.isInitialized) {
+            pendingShow=false
+            discardPreview()
+            status.text="画像が利用できなくなりました。再選択してください。"
+        }
+    }
+    override fun onStart() {
+        super.onStart()
+        getSharedPreferences("overlay",MODE_PRIVATE).registerOnSharedPreferenceChangeListener(selectionListener)
+    }
+    override fun onStop() {
+        getSharedPreferences("overlay",MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(selectionListener)
+        super.onStop()
+    }
+    override fun onDestroy() { generation++; job?.cancel(true); worker.shutdownNow(); preview.setImage(null,Crop(),1f); bitmap=null; super.onDestroy() }
+}

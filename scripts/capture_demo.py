@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Capture real ImageOverlay debug-app pixels on a clean Android emulator."""
+import io
+import pathlib
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+from PIL import Image, ImageDraw, ImageFont
+
+PKG = "io.github.zerodivideerror.imageoverlay.preview"
+OUT = pathlib.Path("docs/demo")
+OUT.mkdir(parents=True, exist_ok=True)
+
+def adb(*args, data=None):
+    return subprocess.run(["adb", *args], input=data, check=True,
+                          stdout=subprocess.PIPE).stdout
+
+def shell(command, data=None):
+    return adb("shell", command, data=data)
+
+def tap(x, y):
+    shell(f"input tap {round(x)} {round(y)}")
+
+def swipe(x, y, x2, y2):
+    shell(f"input swipe {round(x)} {round(y)} {round(x2)} {round(y2)} 850")
+
+def bounds(attr, value):
+    for _ in range(6):
+        shell("uiautomator dump /sdcard/window.xml")
+        root = ET.fromstring(shell("cat /sdcard/window.xml"))
+        for node in root.iter("node"):
+            if node.get(attr) == value:
+                return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
+        time.sleep(1)
+    raise RuntimeError(f"UI element not found: {value}")
+
+def press(text):
+    l, t, r, b = bounds("text", text)
+    tap((l+r)/2, (t+b)/2)
+
+def pref_values():
+    root = ET.fromstring(shell(f"run-as {PKG} cat shared_prefs/overlay.xml"))
+    return {e.get("name"): e.get("value", e.text) for e in root}
+
+def screenshot(name):
+    data = adb("exec-out", "screencap", "-p")
+    image = Image.open(io.BytesIO(data))
+    image.load()
+    assert image.width >= 600 and image.height >= 1200, image.size
+    (OUT / name).write_bytes(data)
+
+def demo_image(tall=True):
+    image = Image.new("RGB", (900, 2000 if tall else 720), "#f8faf7")
+    d = ImageDraw.Draw(image)
+    regular = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    bold = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    def font(size, heavy=False):
+        return ImageFont.truetype(bold if heavy else regular, size)
+    d.rectangle((0, 0, 900, 120), fill="#335e55")
+    d.text((45, 32), "REFERENCE CARD", font=font(42, True), fill="white")
+    d.text((45, 150), "Quick checklist", font=font(43, True), fill="#162b25")
+    rows = [("01", "Open the project"), ("02", "Check the settings"),
+            ("03", "Run the task"), ("04", "Review the result")]
+    if tall:
+        rows += [(f"{i+5:02d}", label) for i,label in enumerate([
+            "Check progress", "Open reference", "Compare values", "Read notes",
+            "Confirm the order", "Repeat the task", "Save the result", "Check the next item",
+            "Review changes", "Confirm totals", "Finish the session", "Archive the notes"])]
+    for i, (n, label) in enumerate(rows):
+        y = 240 + i * 100
+        d.rounded_rectangle((38, y, 862, y+80), radius=14, fill="#e4ebe4")
+        d.text((62, y+20), n, font=font(32, True), fill="#335e55")
+        d.text((150, y+18), label, font=font(34), fill="#162b25")
+    d.text((45, 1930 if tall else 660), "EXAMPLE  /  ImageOverlay", font=font(22), fill="#52645d")
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    return buf.getvalue()
+
+# Test data is private to this disposable debug app. No real account or user photo.
+shell("wm size 720x1560")
+shell("wm density 240")
+shell("settings put system show_touches 1")
+shell("settings put global window_animation_scale 0")
+shell("settings put global transition_animation_scale 0")
+shell("settings put global animator_duration_scale 0")
+shell("input keyevent KEYCODE_WAKEUP")
+shell("wm dismiss-keyguard")
+shell(f"appops set {PKG} SYSTEM_ALERT_WINDOW allow")
+shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
+shell(f"run-as {PKG} mkdir -p files shared_prefs")
+path = shell(f"run-as {PKG} pwd").decode().strip()
+shell(f"""run-as {PKG} sh -c 'cat > files/demo.png'""", demo_image())
+prefs = f"""<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<map><string name="uri">file://{path}/files/demo.png</string><float name="opacity" value="1.0" /></map>"""
+shell(f"""run-as {PKG} sh -c 'cat > shared_prefs/overlay.xml'""", prefs.encode())
+shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
+bounds("text", "画像を選択しました")
+l, t, r, b = bounds("content-desc", "画像のトリミングプレビュー")
+# CropPreview fits the bitmap inside a padded rectangle; use the top-middle handle.
+pad = 27
+scale = min((r-l-2*pad)/900, (b-t-2*pad)/2000)
+image_top = (t+b-2000*scale)/2
+center_x = (l+r)/2
+show = bounds("text", "オーバーレイ表示")
+plus = bounds("content-desc","ページ数を増やす")
+time.sleep(1)
+record = subprocess.Popen(["adb", "shell", "screenrecord", "--bit-rate", "2500000",
+                           "--time-limit", "45", "/sdcard/imageoverlay-demo.mp4"])
+try:
+    time.sleep(1.5)
+    swipe(center_x, image_top, center_x, image_top + 260*scale)
+    time.sleep(1)
+    assert float(pref_values().get("top", 0)) > .10, "Crop did not change"
+    for _ in range(2):
+        tap((plus[0]+plus[2])/2,(plus[1]+plus[3])/2)
+        time.sleep(.4)
+    assert len(pref_values()["pageCuts"].split(","))==2, "Page split did not persist"
+    # Adjust the first divider slightly: custom page boundaries must persist.
+    cropped_top=image_top+260*scale
+    actual_height=1740*scale
+    cut_y=cropped_top+actual_height/3
+    swipe(center_x,cut_y,center_x,cut_y-18)
+    time.sleep(.5)
+    assert float(pref_values()["pageCuts"].split(",")[0]) < .32
+    screenshot("crop.png")
+    tap((show[0]+show[2])/2, (show[1]+show[3])/2)
+    time.sleep(2)
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(1.5)
+    # The initial overlay is centered. Move it to the upper-left.
+    swipe(360, 780, 220, 390)
+    time.sleep(1)
+    p = pref_values()
+    assert "width" in p and int(p["y"]) < 500, "Overlay drag did not save"
+    screenshot("overlay.png")
+    # A tap reveals the close control; wait to show that it hides automatically.
+    tap(int(p["x"]) + int(p["width"])/2, int(p["y"]) + 36 + int(p["height"])/2)
+    time.sleep(.6)
+    screenshot("controls.png")
+    # Page navigation uses the bottom row while the controls are visible.
+    tap(int(p["x"])+int(p["width"])*.86,int(p["y"])+36+int(p["height"])-33)
+    time.sleep(1.1)
+    assert int(pref_values().get("pageIndex",0))==1, "Next page did not persist"
+    screenshot("page2.png")
+    time.sleep(3)
+finally:
+    shell("pkill -INT screenrecord || true")
+    record.wait(timeout=20)
+adb("pull", "/sdcard/imageoverlay-demo.mp4", str(OUT/"demo.mp4"))
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(OUT/"demo.mp4"),
+                "-vf", "fps=10,scale=360:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse",
+                "-loop", "0", str(OUT/"demo.gif")], check=True)
+assert (OUT/"demo.mp4").stat().st_size > 10000
+
+
+# Regression smoke tests on the real Android app, after recording the public demo.
+def seed_selection():
+    shell(f"am force-stop {PKG}")
+    shell(f"""run-as {PKG} sh -c 'cat > files/demo.png'""", demo_image(False))
+    shell(f"""run-as {PKG} sh -c 'cat > shared_prefs/overlay.xml'""", prefs.encode())
+    shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
+    bounds("text", "画像を選択しました")
+
+def assert_no_selection():
+    for _ in range(10):
+        if "uri" not in pref_values():
+            return
+        time.sleep(.3)
+    raise AssertionError("Stale URI is still persisted")
+
+# A clear operation must stop the overlay and preserve the source.
+shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
+time.sleep(1)
+press("画像の選択を解除")
+assert_no_selection()
+shell(f"run-as {PKG} test -f files/demo.png")
+time.sleep(1)
+assert b"ServiceRecord" not in shell(f"dumpsys activity services {PKG}/io.github.zerodivideerror.imageoverlay.OverlayService")
+print("PASS: clearing selection preserves original and stops overlay")
+
+# Simulate original deletion while the activity is backgrounded.
+seed_selection()
+shell("input keyevent KEYCODE_HOME")
+shell(f"run-as {PKG} rm files/demo.png")
+shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
+assert_no_selection()
+bounds("text", "画像が削除されたか、読み取れません。再選択してください。")
+print("PASS: missing original clears stale selection")
+
+# Rotation/reopening exercises Activity destruction and recreation. PSS is diagnostic,
+# not a fixed threshold; compare values across cycles on the same emulator.
+seed_selection()
+print("MEMORY BEFORE\n" + shell(f"dumpsys meminfo {PKG}").decode())
+shell("settings put system accelerometer_rotation 0")
+for _ in range(4):
+    shell("settings put system user_rotation 1")
+    time.sleep(1)
+    shell("settings put system user_rotation 0")
+    time.sleep(1)
+    bounds("content-desc", "画像のトリミングプレビュー")
+    press("オーバーレイ表示")
+    time.sleep(1)
+    shell("input keyevent KEYCODE_HOME")
+    shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
+    time.sleep(1)
+    press("表示を終了")
+    time.sleep(.5)
+print("MEMORY AFTER\n" + shell(f"dumpsys meminfo {PKG}").decode())

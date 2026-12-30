@@ -1,0 +1,64 @@
+import org.gradle.testing.jacoco.tasks.JacocoReport
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    jacoco
+}
+android {
+    namespace = "io.github.zerodivideerror.imageoverlay"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "io.github.zerodivideerror.imageoverlay"
+        minSdk = 28
+        targetSdk = 35
+        versionCode = 4
+        versionName = "1.2.0"
+    }
+    signingConfigs {
+        val signingPath = System.getenv("OVERLAY_KEYSTORE")
+        if (!signingPath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(signingPath)
+                storePassword = System.getenv("OVERLAY_STORE_PASSWORD")
+                keyAlias = System.getenv("OVERLAY_KEY_ALIAS")
+                keyPassword = System.getenv("OVERLAY_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+        }
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}
+dependencies { testImplementation("junit:junit:4.13.2") }
+
+
+// Report the entire application (including currently uncovered Android UI code).
+jacoco { toolVersion = "0.8.12" }
+tasks.register<JacocoReport>("jacocoDebugUnitTestReport") {
+    dependsOn("testDebugUnitTest")
+    classDirectories.setFrom(fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/debug")) {
+        exclude("**/R.class", "**/R\$*.class", "**/BuildConfig.class")
+    })
+    sourceDirectories.setFrom(files("src/main/java"))
+    executionData.setFrom(fileTree(layout.buildDirectory) {
+        include("jacoco/testDebugUnitTest.exec", "outputs/unit_test_code_coverage/debugUnitTest/*.exec")
+    })
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+        csv.required.set(true)
+    }
+}

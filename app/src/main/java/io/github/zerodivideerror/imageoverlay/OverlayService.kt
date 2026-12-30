@@ -1,0 +1,295 @@
+package io.github.zerodivideerror.imageoverlay
+
+import android.app.*
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.*
+import android.os.*
+import android.provider.Settings
+import android.view.*
+import android.widget.*
+import kotlin.math.roundToInt
+import kotlin.math.hypot
+
+class OverlayService : Service() {
+    companion object {
+        const val SHOW = "show"
+        const val STOP = "stop"
+        const val TOGGLE = "toggle"
+        const val CHANNEL = "overlay"
+        const val ID = 1
+        @Volatile var running = false
+    }
+    private lateinit var state: OverlayState
+    private lateinit var wm: WindowManager
+    private var root: FrameLayout? = null
+    private var photo: ImageView? = null
+    private var bitmap: Bitmap? = null
+    private var loadedRequest: PageRequest? = null
+    private var job: java.util.concurrent.Future<*>?=null
+    private var close: TextView? = null
+    private var navigation: LinearLayout? = null
+    private var previous: TextView? = null
+    private var nextPage: TextView? = null
+    private var pageLabel: TextView? = null
+    private var lp: WindowManager.LayoutParams? = null
+    private var generation = 0
+    private val worker = java.util.concurrent.ThreadPoolExecutor(1,1,0L,java.util.concurrent.TimeUnit.MILLISECONDS,java.util.concurrent.LinkedBlockingQueue())
+    private val main = Handler(Looper.getMainLooper())
+    private val hideClose = Runnable { close?.visibility=View.GONE; navigation?.visibility=View.GONE }
+    private fun hideCloseButton() {
+        main.removeCallbacks(hideClose)
+        close?.visibility=View.GONE
+        navigation?.visibility=View.GONE
+    }
+    private fun showCloseButton() {
+        if(state.passThrough) return
+        main.removeCallbacks(hideClose)
+        close?.visibility=View.VISIBLE
+        updateNavigation(loadedRequest?.pages!=state.pages)
+        navigation?.visibility=if(state.pages.count>1) View.VISIBLE else View.GONE
+        main.postDelayed(hideClose,2500L)
+    }
+    private fun updateNavigation(loading: Boolean) {
+        val pages=state.pages
+        pageLabel?.text="P${pages.index+1}/${pages.count}"+if(loading) "…" else ""
+        previous?.isEnabled=pages.index>0
+        previous?.alpha=if(pages.index>0) 1f else .4f
+        nextPage?.isEnabled=pages.index<pages.count-1
+        nextPage?.alpha=if(pages.index<pages.count-1) 1f else .4f
+    }
+    private fun turnPage(delta: Int) {
+        if(state.passThrough || !running) return
+        val old=state.pages
+        val next=old.withIndex(old.index+delta)
+        if(next==old) return
+        // Keep the same anchor and intended width even if the next slice has another aspect ratio.
+        lp?.let { p ->
+            val preferred=state.geometry?.width ?: (screen().first*.6f).roundToInt()
+            state.geometry=Geometry(p.x,p.y,preferred,p.height)
+        }
+        state.pages=next
+        showCloseButton()
+        loadCurrentPage()
+    }
+    override fun onBind(intent: Intent?) = null
+    override fun onCreate() {
+        super.onCreate()
+        state = OverlayState(this)
+        wm = requireNotNull(getSystemService(WindowManager::class.java))
+        requireNotNull(getSystemService(NotificationManager::class.java)).createNotificationChannel(
+            NotificationChannel(CHANNEL, "画像オーバーレイ", NotificationManager.IMPORTANCE_LOW))
+    }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        try {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(ID, notification())
+            if(intent?.action == STOP || !Settings.canDrawOverlays(this) || state.selection == null) { stopSelf(); return START_NOT_STICKY }
+            if(intent?.action == TOGGLE) state.passThrough = !state.passThrough
+            running = true
+            loadCurrentPage()
+        } catch (e: Exception) { fail(e) }
+        return START_NOT_STICKY
+    }
+    private fun currentRequest(): PageRequest? =
+        state.selection?.let { PageRequest(it,state.crop,state.pages) }
+    private fun loadCurrentPage() {
+        val request=currentRequest() ?: return
+        val reuse=loadedRequest==request && bitmap!=null
+        val token=++generation
+        job?.cancel(true); worker.purge()
+        job=worker.submit {
+            val result=runCatching {
+                if(reuse) { checkImageReadable(applicationContext,request.selection.uri); null }
+                else loadPage(applicationContext,request)
+            }
+            main.post {
+                if(token!=generation || !running || currentRequest()!=request) {
+                    result.getOrNull()?.recycle()
+                    return@post
+                }
+                result.onSuccess { next ->
+                    if(next!=null) { bitmap=next; loadedRequest=request }
+                    val keepControls=close?.visibility==View.VISIBLE && !state.passThrough
+                    try { applySettings(keepControls) } catch(e: Exception) { fail(e) }
+                }.onFailure {
+                    if(it is OutOfMemoryError) {
+                        Toast.makeText(this,"メモリ不足で画像を表示できませんでした。",Toast.LENGTH_LONG).show()
+                    } else {
+                        state.clearSelection(request.selection)
+                        Toast.makeText(this,"画像が削除されたか、読み取れません。再選択してください。",Toast.LENGTH_LONG).show()
+                    }
+                    stopSelf()
+                }
+            }
+        }
+    }
+
+    private fun fail(e: Throwable) {
+        android.util.Log.e("ImageOverlay","Unable to show overlay",e)
+        Toast.makeText(this, "画像を表示できませんでした。画像と権限を確認してください。", Toast.LENGTH_LONG).show()
+        stopSelf()
+    }
+    private fun action(name: String, id: Int): PendingIntent =
+        PendingIntent.getService(this,id,Intent(this,OverlayService::class.java).setAction(name),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    private fun notification(): Notification {
+        val open = PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_overlay).setContentTitle("ImageOverlay")
+            .setContentText(if(state.passThrough) "タッチ透過中" else "画像をタップで操作ボタンを表示")
+            .setContentIntent(open).setOngoing(true)
+            .addAction(Notification.Action.Builder(null,if(state.passThrough) "操作に戻す" else "タッチ透過",action(TOGGLE,1)).build())
+            .addAction(Notification.Action.Builder(null,"閉じる",action(STOP,2)).build()).build()
+    }
+    @Suppress("DEPRECATION")
+    private fun screen(): Pair<Int,Int> {
+        if(Build.VERSION.SDK_INT >= 30) {
+            val metrics=wm.currentWindowMetrics
+            val bounds=metrics.bounds
+            val insets=metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            return (bounds.width()-insets.left-insets.right).coerceAtLeast(dp(100)) to (bounds.height()-insets.top-insets.bottom).coerceAtLeast(dp(100))
+        }
+        val point=Point(); wm.defaultDisplay.getSize(point)
+        return point.x to point.y
+    }
+    private fun applySettings(keepControls: Boolean=false) {
+        val source=bitmap ?: return
+        val aspect=source.width.toFloat()/source.height
+        val multiple=state.pages.count>1
+        val (sw,sh)=screen()
+        val initialW=(sw*.6f).roundToInt()
+        val saved=state.geometry
+        val size=fitOverlaySize((saved?.width ?: initialW).toFloat(),aspect,sw,sh,dp(if(multiple) 120 else 90),dp(if(multiple) 72 else 36))
+        val width=size.width
+        val height=size.height
+        val geometry=Geometry(saved?.x ?: ((sw-width)/2),saved?.y ?: ((sh-height)/2).coerceAtLeast(0),width,height)
+        if(root==null) {
+            val frame=FrameLayout(this)
+            val image=ImageView(this).apply { scaleType=ImageView.ScaleType.FIT_CENTER }
+            frame.addView(image,FrameLayout.LayoutParams(-1,-1))
+            val button=TextView(this).apply {
+                text="×"; textSize=20f; gravity=Gravity.CENTER; setTextColor(Color.WHITE)
+                background=android.graphics.drawable.InsetDrawable(android.graphics.drawable.GradientDrawable().apply { setColor(0xB3232927.toInt()); cornerRadius=dp(14).toFloat() },dp(4))
+                visibility=View.GONE
+                contentDescription="オーバーレイを閉じる"; setOnClickListener { stopSelf() }
+            }
+            frame.addView(button,FrameLayout.LayoutParams(dp(36),dp(36),Gravity.TOP or Gravity.RIGHT))
+            val bar=LinearLayout(this).apply {
+                orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
+                background=android.graphics.drawable.GradientDrawable().apply {
+                    setColor(0xD2232927.toInt()); cornerRadius=dp(12).toFloat()
+                }
+                visibility=View.GONE
+            }
+            fun control(text: String, description: String, action: ()->Unit)=TextView(this).apply {
+                this.text=text; textSize=20f; gravity=Gravity.CENTER; setTextColor(Color.WHITE)
+                contentDescription=description; setOnClickListener { action() }
+            }
+            val back=control("‹","前のページ") { turnPage(-1) }
+            val forward=control("›","次のページ") { turnPage(1) }
+            val label=TextView(this).apply {
+                textSize=12f; gravity=Gravity.CENTER; setTextColor(Color.WHITE)
+                maxLines=1
+            }
+            bar.addView(back,LinearLayout.LayoutParams(0,-1,1f))
+            bar.addView(label,LinearLayout.LayoutParams(0,-1,1.6f))
+            bar.addView(forward,LinearLayout.LayoutParams(0,-1,1f))
+            frame.addView(bar,FrameLayout.LayoutParams(-1,dp(36),Gravity.BOTTOM).apply {
+                leftMargin=dp(4); rightMargin=dp(4); bottomMargin=dp(4)
+            })
+            root=frame; photo=image; close=button
+            navigation=bar; previous=back; nextPage=forward; pageLabel=label
+            frame.setOnClickListener { showCloseButton() }
+            frame.setOnTouchListener(Gesture())
+            lp=WindowManager.LayoutParams(width,height,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT).apply { gravity=Gravity.TOP or Gravity.LEFT }
+            updateGeometry(geometry,false)
+            setMode()
+            wm.addView(frame,lp)
+        } else {
+            updateGeometry(geometry,false); setMode()
+        }
+        // The decoder already returned only the selected page.
+        photo?.setImageBitmap(source)
+        photo?.alpha=if(state.passThrough) 1f else state.opacity
+        if(keepControls && !state.passThrough) showCloseButton() else hideCloseButton()
+        root?.let { wm.updateViewLayout(it,lp) }
+        requireNotNull(getSystemService(NotificationManager::class.java)).notify(ID,notification())
+    }
+    private fun setMode() {
+        val p=lp ?: return
+        p.flags=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        if (state.passThrough) {
+            p.flags=p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            // Android 12+ allows touch-through for sufficiently transparent overlays.
+            val maxOpacity=if(Build.VERSION.SDK_INT>=31) requireNotNull(getSystemService(android.hardware.input.InputManager::class.java)).maximumObscuringOpacityForTouch else .8f
+            p.alpha=minOf(state.opacity,maxOpacity,.79f)
+        } else p.alpha=1f
+    }
+    private fun updateGeometry(g: Geometry, update: Boolean = true) {
+        val p=lp ?: return
+        val (w,h)=screen()
+        val c=g.clamped(w,h,dp(36))
+        p.x=c.x; p.y=c.y; p.width=c.width; p.height=c.height
+        if(update) root?.let { try { wm.updateViewLayout(it,p) } catch(e: Exception) { fail(e) } }
+    }
+    private fun saveGeometry() { lp?.let { state.geometry=Geometry(it.x,it.y,it.width,it.height) } }
+    inner class Gesture : View.OnTouchListener {
+        private var oldX=0f; private var oldY=0f
+        private var oldSpan=0f
+        private var startW=0; private var startH=0; private var startX=0; private var startY=0
+        private var pinching=false
+        private var ignoreMove=false
+        private var dragged=false
+        private var downX=0f; private var downY=0f
+        private val touchSlop=ViewConfiguration.get(this@OverlayService).scaledTouchSlop
+        private fun span(e:MotionEvent)=hypot(e.getX(1)-e.getX(0),e.getY(1)-e.getY(0))
+        override fun onTouch(v:View,e:MotionEvent):Boolean {
+            val p=lp ?: return false
+            when(e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { oldX=e.rawX; oldY=e.rawY; downX=oldX; downY=oldY; pinching=false; ignoreMove=false; dragged=false }
+                MotionEvent.ACTION_POINTER_DOWN -> if(e.pointerCount==2) {
+                    dragged=true; hideCloseButton()
+                    oldSpan=span(e).coerceAtLeast(1f); startW=p.width; startH=p.height; startX=p.x; startY=p.y; pinching=true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if(pinching && e.pointerCount>=2) {
+                        val (sw,sh)=screen()
+                        val aspect=startW.toFloat()/startH
+                        val multiple=state.pages.count>1
+                        val size=fitOverlaySize(startW*span(e)/oldSpan,aspect,sw,sh,dp(if(multiple) 120 else 90),dp(if(multiple) 72 else 36))
+                        val nw=size.width
+                        val nh=size.height
+                        updateGeometry(Geometry(startX+(startW-nw)/2,startY+(startH-nh)/2,nw,nh))
+                    } else if (!ignoreMove) {
+                        val x=e.rawX; val y=e.rawY
+                        if(!dragged) {
+                            if(hypot(x-downX,y-downY)<=touchSlop) return true
+                            dragged=true; hideCloseButton()
+                        }
+                        updateGeometry(Geometry(p.x+(x-oldX).roundToInt(),p.y+(y-oldY).roundToInt(),p.width,p.height))
+                        oldX=x; oldY=y
+                    }
+                }
+                MotionEvent.ACTION_POINTER_UP -> { pinching=false; ignoreMove=true; saveGeometry() }
+                MotionEvent.ACTION_UP -> {
+                    if(!dragged) v.performClick() else saveGeometry()
+                }
+                MotionEvent.ACTION_CANCEL -> saveGeometry()
+            }
+            return true
+        }
+    }
+    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); if(root!=null) runCatching { applySettings() }.onFailure { fail(it) } }
+    override fun onDestroy() {
+        running=false; generation++; job?.cancel(true); worker.shutdownNow(); hideCloseButton()
+        photo?.setImageDrawable(null)
+        root?.let { runCatching { wm.removeViewImmediate(it) } }; root=null
+        photo=null; close=null; navigation=null; previous=null; nextPage=null; pageLabel=null; lp=null
+        bitmap=null; loadedRequest=null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
+    }
+}

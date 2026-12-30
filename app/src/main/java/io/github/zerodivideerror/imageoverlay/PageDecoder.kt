@@ -1,0 +1,62 @@
+package io.github.zerodivideerror.imageoverlay
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.ImageDecoder
+import android.graphics.Rect
+import android.media.ExifInterface
+import android.net.Uri
+
+data class PageRequest(val selection: ImageSelection, val crop: Crop, val pages: PageLayout)
+
+/** Decode only the current page from the original whenever the format supports region decoding. */
+@Suppress("DEPRECATION")
+fun loadPage(context: Context, request: PageRequest, maxSide: Int = 2048): Bitmap {
+    val uri=Uri.parse(request.selection.uri)
+    val resolver=context.contentResolver
+    // ImageDecoder honors EXIF rotation; the region decoder uses unrotated source coordinates.
+    // Fall back for rotated images and unsupported formats rather than crop the wrong region.
+    val orientation=try {
+        resolver.openInputStream(uri)?.use {
+            ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION,ExifInterface.ORIENTATION_NORMAL)
+        } ?: ExifInterface.ORIENTATION_UNDEFINED
+    } catch(e: java.io.IOException) { ExifInterface.ORIENTATION_UNDEFINED }
+    if(orientation==ExifInterface.ORIENTATION_NORMAL || orientation==ExifInterface.ORIENTATION_UNDEFINED) {
+        val region=try {
+            resolver.openInputStream(uri)?.use { input ->
+                val reader=BitmapRegionDecoder.newInstance(input,false) ?: return@use null
+                try {
+                    val b=request.pages.bounds(request.crop,reader.width,reader.height)
+                    val sample=regionSample(b[2]-b[0],b[3]-b[1],maxSide)
+                    reader.decodeRegion(Rect(b[0],b[1],b[2],b[3]),BitmapFactory.Options().apply {
+                        inSampleSize=sample
+                        inPreferredConfig=Bitmap.Config.ARGB_8888
+                    })
+                } finally { reader.recycle() }
+            }
+        } catch(e: java.io.IOException) { null }
+          catch(e: IllegalArgumentException) { null }
+          catch(e: RuntimeException) { if(e is SecurityException) throw e else null }
+        if(region!=null) return region
+    }
+    // Fallback keeps the total decoded image bounded (and correctly oriented).
+    return ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver,uri)) { decoder,info,_ ->
+        decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+        decoder.memorySizePolicy=ImageDecoder.MEMORY_POLICY_LOW_RAM
+        val size=decodeSize(info.size.width,info.size.height,maxSide)
+        if(size.width!=info.size.width || size.height!=info.size.height) decoder.setTargetSize(size.width,size.height)
+        val b=request.pages.bounds(request.crop,size.width,size.height)
+        decoder.setCrop(Rect(b[0],b[1],b[2],b[3]))
+    }
+}
+
+fun regionSample(width: Int,height: Int,maxSide: Int): Int {
+    require(width>0 && height>0 && maxSide>0)
+    val largest=maxOf(width,height).toLong()
+    var sample=1
+    // Use a power of two, rounding the resulting region up to bound either axis.
+    while ((largest+sample-1)/sample>maxSide && sample<(1 shl 30)) sample*=2
+    return sample
+}

@@ -1,0 +1,155 @@
+package io.github.zerodivideerror.imageoverlay
+
+import android.content.SharedPreferences
+import org.junit.Assert.*
+import org.junit.Test
+import java.lang.reflect.Proxy
+
+class SelectionTest {
+    private class Preferences {
+        val values=mutableMapOf<String, Any?>()
+        @Suppress("UNCHECKED_CAST")
+        fun <T> proxy(type: Class<T>, handler: (String, Array<out Any?>)->Any?): T =
+            Proxy.newProxyInstance(type.classLoader,arrayOf(type)) { _, method, args ->
+                handler(method.name,args ?: emptyArray())
+            } as T
+        val prefs: SharedPreferences = proxy(SharedPreferences::class.java) { name,args ->
+            when(name) {
+                "getString", "getInt", "getLong", "getFloat", "getBoolean" -> values[args[0]] ?: args[1]
+                "contains" -> values.containsKey(args[0])
+                "edit" -> editor()
+                else -> error("Unexpected preference call: $name")
+            }
+        }
+        fun editor(): SharedPreferences.Editor {
+            val changes=mutableMapOf<String,Any?>()
+            lateinit var result: SharedPreferences.Editor
+            result=proxy(SharedPreferences.Editor::class.java) { name,args ->
+                when(name) {
+                    "putString","putInt","putLong","putFloat","putBoolean" -> { changes[args[0] as String]=args[1]; result }
+                    "remove" -> { changes[args[0] as String]=null; result }
+                    "apply" -> { for((k,v) in changes) if(v==null) values.remove(k) else values[k]=v; null }
+                    else -> error("Unexpected editor call: $name")
+                }
+            }
+            return result
+        }
+    }
+
+    @Test fun clearsSelectionWithoutResettingDisplayPreferences() {
+        val released=mutableListOf<String>()
+        val state=OverlayState(Preferences().prefs){released.add(it)}
+        state.selectImage("content://image/1")
+        state.crop=Crop(.2f,.1f,.1f,.1f)
+        state.geometry=Geometry(10,20,100,200)
+        state.opacity=.4f; state.passThrough=true
+        assertTrue(state.clearSelection())
+        assertNull(state.selection)
+        assertEquals(Crop(),state.crop)
+        assertNull(state.geometry)
+        assertEquals(.4f,state.opacity,.001f)
+        assertTrue(state.passThrough)
+        assertEquals(listOf("content://image/1"),released)
+        assertFalse(state.clearSelection())
+    }
+
+    @Test fun staleCallbackCannotClearNewSelectionEvenForSameUri() {
+        val released=mutableListOf<String>()
+        val state=OverlayState(Preferences().prefs){released.add(it)}
+        state.selectImage("content://image/1")
+        val old=state.selection
+        state.selectImage("content://image/1")
+        assertNotEquals(old,state.selection)
+        assertFalse(state.clearSelection(old))
+        assertTrue(released.isEmpty())
+        state.selectImage("content://image/2")
+        assertEquals(listOf("content://image/1"),released)
+        assertFalse(state.clearSelection(old))
+        assertEquals("content://image/2",state.uri)
+    }
+    @Test fun revocationFailureDoesNotRestoreClearedSelection() {
+        val state=OverlayState(Preferences().prefs){throw SecurityException("revoked")}
+        state.selectImage("content://image/1")
+        assertTrue(state.clearSelection())
+        assertNull(state.uri)
+    }
+    @Test fun sourceReplacementResetsGeometryAndCrop() {
+        val state=OverlayState(Preferences().prefs){}
+        state.selectImage("content://image/1")
+        state.geometry=Geometry(1,2,100,200)
+        state.crop=Crop(.1f,.2f,.1f,.2f)
+        state.selectImage("content://image/2")
+        assertEquals(Crop(),state.crop)
+        assertNull(state.geometry)
+    }
+    @Test fun decodeSizeCapsVeryLargeAndVeryNarrowImages() {
+        assertEquals(PixelSize(2048,1024),decodeSize(8000,4000,2048))
+        assertEquals(PixelSize(1,2048),decodeSize(1,8000,2048))
+        assertEquals(PixelSize(100,50),decodeSize(100,50,1024))
+    }
+    @Test(expected=IllegalArgumentException::class)
+    fun decodeRejectsInvalidSize() { decodeSize(0,100,1024) }
+    @Test fun extremeOverlayAspectCannotAllocateHugeWindow() {
+        val tall=fitOverlaySize(500f,1f/3072f,1080,2400,90,36)
+        assertEquals(PixelSize(90,4800),tall)
+        val wide=fitOverlaySize(5000f,3072f,1080,2400,90,36)
+        assertEquals(PixelSize(2160,36),wide)
+        assertEquals(PixelSize(360,180),fitOverlaySize(360f,2f,1080,2400,90,36))
+    }
+    @Test(expected=IllegalArgumentException::class)
+    fun overlayRejectsZeroAspect() { fitOverlaySize(300f,0f,1080,2400,90,36) }
+
+    @Test fun preferencesDefaultsAndClamping() {
+        val state=OverlayState(Preferences().prefs){}
+        assertEquals(.8f,state.opacity,.001f)
+        assertFalse(state.passThrough)
+        assertNull(state.geometry)
+        state.opacity=-10f; assertEquals(.1f,state.opacity,.001f)
+        state.opacity=10f; assertEquals(1f,state.opacity,.001f)
+        state.geometry=Geometry(1,2,300,400)
+        assertEquals(Geometry(1,2,300,400),state.geometry)
+        state.geometry=null; assertNull(state.geometry)
+        state.selectImage("content://image/1")
+        assertEquals(1L,state.selection!!.revision)
+        state.clearSelection()
+        state.selectImage("content://image/1")
+        assertEquals(2L,state.selection!!.revision)
+    }
+
+    @Test fun replacementStillSucceedsWhenOldPermissionAlreadyRevoked() {
+        val state=OverlayState(Preferences().prefs){throw SecurityException("already revoked")}
+        state.selectImage("content://image/1")
+        state.selectImage("content://image/2")
+        assertEquals("content://image/2",state.uri)
+    }
+
+    @Test fun allInvalidDecodeDimensionsRejected() {
+        for(size in listOf(Triple(0,100,1024),Triple(100,0,1024),Triple(100,100,0))) {
+            assertThrows(IllegalArgumentException::class.java) { decodeSize(size.first,size.second,size.third) }
+        }
+    }
+
+    @Test fun invalidOverlayDimensionsAndNonFiniteValuesRejected() {
+        for(value in listOf(Float.NaN,Float.POSITIVE_INFINITY)) {
+            assertThrows(IllegalArgumentException::class.java) { fitOverlaySize(value,1f,1080,2400,90,36) }
+            assertThrows(IllegalArgumentException::class.java) { fitOverlaySize(400f,value,1080,2400,90,36) }
+        }
+        assertThrows(IllegalArgumentException::class.java) { fitOverlaySize(400f,1f,0,2400,90,36) }
+        assertThrows(IllegalArgumentException::class.java) { fitOverlaySize(400f,1f,1080,0,90,36) }
+        assertEquals(PixelSize(90,36),fitOverlaySize(1f,2.5f,1080,2400,90,36))
+    }
+
+    @Test fun pagesPersistAndResetWithImageSelection() {
+        val prefs=Preferences()
+        val state=OverlayState(prefs.prefs){}
+        state.selectImage("content://image/1")
+        val layout=PageLayout.even(3).moveCut(0,.2f).withIndex(2)
+        state.pages=layout
+        assertEquals(layout,OverlayState(prefs.prefs){}.pages)
+        state.selectImage("content://image/1")
+        assertEquals(PageLayout.even(1),state.pages)
+        state.pages=layout
+        state.clearSelection()
+        assertEquals(PageLayout.even(1),state.pages)
+    }
+}

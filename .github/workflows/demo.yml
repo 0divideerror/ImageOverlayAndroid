@@ -1,0 +1,105 @@
+name: Capture Android demo
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/demo.yml'
+      - 'scripts/capture_demo.py'
+
+concurrency:
+  group: imageoverlay-demo
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Build preview app
+        run: gradle --no-daemon testDebugUnitTest assembleDebug
+      - name: Set up recording tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          python3 -m venv "$RUNNER_TEMP/demo-venv"
+          "$RUNNER_TEMP/demo-venv/bin/pip" install Pillow
+          sudo chmod a+rw /dev/kvm
+      - name: Start clean emulator
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n imageoverlay-demo -k "system-images;android-35;google_apis;x86_64"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd imageoverlay-demo -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
+          adb install -g app/build/outputs/apk/debug/app-debug.apk
+      - name: Capture app screenshots and video
+        run: '"$RUNNER_TEMP/demo-venv/bin/python" scripts/capture_demo.py'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ImageOverlay-demo
+          path: docs/demo/
+          if-no-files-found: error
+      - name: Stop emulator
+        if: always()
+        run: adb emu kill || true
+  publish:
+    needs: capture
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: ImageOverlay-demo
+          path: docs/demo/
+      - name: Update README with recorded demo
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("README.md")
+          readme = p.read_text()
+          start, end = "<!-- demo:start -->", "<!-- demo:end -->"
+          section = '''
+          <p align="center">
+            <img src="docs/demo/crop.png" width="250" alt="トリミングプレビュー">
+            <img src="docs/demo/overlay.png" width="250" alt="ホーム画面へのオーバーレイ">
+          </p>
+
+          <p align="center">
+            <img src="docs/demo/demo.gif" width="320" alt="トリミングとオーバーレイ操作のデモ">
+          </p>
+
+          [操作動画（MP4）](docs/demo/demo.mp4) · [ページ送り](docs/demo/controls.png) · [2ページ目](docs/demo/page2.png)
+
+          Android 15エミュレーターで撮影した実際の開発版アプリの操作です。画像はデモ専用のサンプルです。
+          '''
+          before, rest = readme.split(start, 1)
+          _, after = rest.split(end, 1)
+          p.write_text(before + start + "\n" + section.strip() + "\n" + end + after)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md docs/demo/
+          if ! git diff --cached --quiet; then
+            git commit -m "docs: publish recorded Android demo"
+            git push origin HEAD:main
+          fi
+
