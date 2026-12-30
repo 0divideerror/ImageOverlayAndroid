@@ -18,9 +18,20 @@ class MainActivity : Activity() {
     private lateinit var permissionHelp: Button
     private lateinit var status: TextView
     private lateinit var clearImage: Button
+    private lateinit var resetCrop: Button
+    private lateinit var overlayToggle: Button
+    private var startRequested=false
     private lateinit var pageMinus: Button
     private lateinit var pagePlus: Button
     private lateinit var pageCount: TextView
+    private lateinit var zoomValue: TextView
+    private lateinit var zoomMinus: Button
+    private lateinit var zoomPlus: Button
+    private lateinit var zoomReset: Button
+    private var previewZoom=1f
+    private var tileGeneration=0
+    private var tileJob: java.util.concurrent.Future<*>?=null
+    private val tileWorker=java.util.concurrent.ThreadPoolExecutor(1,1,0L,java.util.concurrent.TimeUnit.MILLISECONDS,java.util.concurrent.LinkedBlockingQueue())
     private lateinit var pass: Switch
     private lateinit var opacityValue: TextView
     private lateinit var opacity: SeekBar
@@ -57,13 +68,32 @@ class MainActivity : Activity() {
                 .onFailure { status.text="アプリ情報を開けませんでした" }
         }
         body.addView(permissionHelp,spacing(-1,dp(48),6))
+        body.addView(button("画像を選択",false) { pick() },spacing(-1,dp(52),12))
+        overlayToggle=button("オーバーレイ表示",true) { toggleOverlay() }
+        body.addView(overlayToggle,spacing(-1,dp(56),8))
+        clearImage=button("画像の選択を解除",false) { clearSelection("画像の選択を解除しました") }
+        body.addView(clearImage,spacing(-1,dp(48),22))
+        resetCrop=button("トリミングを解除",false) { state.crop=Crop(); updatePreview(); refreshOverlay() }
+        body.addView(resetCrop,spacing(-1,dp(48),6))
         preview=CropPreview(this).apply {
             background=rounded(0xFFE5EAE5.toInt(),16); clipToOutline=true
             onCropCommitted={ crop -> state.crop=crop; refreshOverlay() }
             onPagesCommitted={ layout -> state.pages=layout; updatePreview(); refreshOverlay() }
+            onViewportChanged={ region -> requestPreviewRegion(region) }
+            onZoomChanged={ zoom -> previewZoom=zoom; updateZoomControls() }
         }
         body.addView(preview,spacing(-1,dp(320),14))
-        body.addView(label("枠の角・辺をドラッグして切り抜き範囲を変更。枠の内側をドラッグで移動。",13),spacing(-1,-2,8))
+        val zoomRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        zoomValue=label("倍率 100%",13,true).apply { gravity=Gravity.CENTER_VERTICAL }
+        zoomMinus=button("−",false) { preview.zoomBy(1f/1.5f) }.apply { contentDescription="プレビュー縮小" }
+        zoomPlus=button("＋",false) { preview.zoomBy(1.5f) }.apply { contentDescription="プレビュー拡大" }
+        zoomReset=button("全体表示",false) { preview.resetZoom() }
+        zoomRow.addView(zoomValue,LinearLayout.LayoutParams(0,dp(44),1f))
+        zoomRow.addView(zoomMinus,LinearLayout.LayoutParams(dp(42),dp(44)).apply { rightMargin=dp(4) })
+        zoomRow.addView(zoomPlus,LinearLayout.LayoutParams(dp(42),dp(44)).apply { rightMargin=dp(4) })
+        zoomRow.addView(zoomReset,LinearLayout.LayoutParams(dp(92),dp(44)))
+        body.addView(zoomRow,spacing(-1,dp(44),6))
+        body.addView(label("ピンチで拡縮・2本指でプレビュー移動。1本指で枠や境界を調整。",13),spacing(-1,-2,6))
         val paging=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         pageMinus=button("−",false) { changePageCount(-1) }.apply { contentDescription="ページ数を減らす" }
         pagePlus=button("＋",false) { changePageCount(1) }.apply { contentDescription="ページ数を増やす" }
@@ -73,12 +103,6 @@ class MainActivity : Activity() {
         paging.addView(pagePlus,LinearLayout.LayoutParams(dp(48),dp(44)))
         body.addView(paging,spacing(-1,dp(48),8))
         body.addView(label("縦方向にページ分割。緑の境界をドラッグして調整できます。",13),spacing(-1,-2,4))
-        body.addView(button("トリミングを解除",false) { state.crop=Crop(); updatePreview(); refreshOverlay() },spacing(-1,dp(48),6))
-        body.addView(button("画像を選択",false) { pick() },spacing(-1,dp(52),12))
-        clearImage=button("画像の選択を解除",false) { clearSelection("画像の選択を解除しました") }
-        body.addView(clearImage,spacing(-1,dp(48),6))
-        body.addView(button("オーバーレイ表示",true) { requestShow() },spacing(-1,dp(56),8))
-        body.addView(button("表示を終了",false) { pendingShow=false; stopService(Intent(this,OverlayService::class.java)); status.text="表示を終了しました" },spacing(-1,dp(48),6))
         body.addView(label("透過率",18,true),spacing(-1,-2,20))
         opacityValue=label("",14)
         body.addView(opacityValue)
@@ -136,21 +160,46 @@ class MainActivity : Activity() {
             updatePreview()
             loadPreview()
         } else if(requestCode==101) {
-            if(!Settings.canDrawOverlays(this)) { pendingShow=false; status.text="権限が拒否されました。アプリ情報の右上メニューで「制限付き設定を許可」を確認してください。" }
+            if(!Settings.canDrawOverlays(this)) { pendingShow=false; updateOverlayToggle(); status.text="権限が拒否されました。アプリ情報の右上メニューで「制限付き設定を許可」を確認してください。" }
+        }
+    }
+    private fun toggleOverlay() {
+        if(OverlayService.running || pendingShow || startRequested) {
+            pendingShow=false; startRequested=false
+            stopService(Intent(this,OverlayService::class.java))
+            status.text="表示を終了しました"
+            updateOverlayToggle()
+        } else requestShow()
+    }
+    private fun updateOverlayToggle() {
+        if(!::overlayToggle.isInitialized) return
+        val active=OverlayService.running || pendingShow || startRequested
+        overlayToggle.text=if(active) "表示を終了" else "オーバーレイ表示"
+        overlayToggle.isEnabled=active || state.uri!=null
+        overlayToggle.alpha=if(overlayToggle.isEnabled) 1f else .45f
+    }
+    private val overlayObserver: ()->Unit = {
+        startRequested=false
+        updateOverlayToggle()
+        if(::status.isInitialized) {
+            if(OverlayService.running) status.text="オーバーレイ表示中"
+            else if(status.text=="オーバーレイ表示中" || status.text=="オーバーレイを表示しています") status.text="表示を終了しました"
         }
     }
     private fun requestShow() {
         if(state.uri==null) { pick(); return }
         if(bitmapSelection!=state.selection || loadingSelection!=null) {
             pendingShow=true
+            updateOverlayToggle()
             loadPreview()
             return
         }
         if(!Settings.canDrawOverlays(this)) {
             pendingShow=true
+            updateOverlayToggle()
             @Suppress("DEPRECATION")
             try { startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:$packageName")),101) }
-            catch(e:Exception) { pendingShow=false; Toast.makeText(this,"設定画面を開けませんでした",Toast.LENGTH_LONG).show() }
+            catch(e:Exception) { pendingShow=false; updateOverlayToggle(); Toast.makeText(this,"設定画面を開けませんでした",Toast.LENGTH_LONG).show() }
             return
         }
         requestNotifications()
@@ -165,9 +214,11 @@ class MainActivity : Activity() {
     }
     private fun showService() {
         try {
+            startRequested=true
+            updateOverlayToggle()
             startForegroundService(Intent(this,OverlayService::class.java).setAction(OverlayService.SHOW))
             status.text="オーバーレイを表示しています"
-        } catch(e:Exception) { Toast.makeText(this,"表示を開始できませんでした",Toast.LENGTH_LONG).show() }
+        } catch(e:Exception) { startRequested=false; updateOverlayToggle(); Toast.makeText(this,"表示を開始できませんでした",Toast.LENGTH_LONG).show() }
     }
     private fun refreshOverlay() { if(OverlayService.running && Settings.canDrawOverlays(this)) showService() }
     private fun discardPreview() {
@@ -179,7 +230,7 @@ class MainActivity : Activity() {
         updatePreview()
     }
     private fun clearSelection(message: String) {
-        pendingShow=false
+        pendingShow=false; startRequested=false
         stopService(Intent(this,OverlayService::class.java))
         state.clearSelection()
         discardPreview()
@@ -229,6 +280,30 @@ class MainActivity : Activity() {
             }
         }
     }
+    private fun requestPreviewRegion(region: PreviewRegion?) {
+        val ticket=++tileGeneration
+        tileJob?.cancel(true); tileWorker.purge(); tileJob=null
+        if(region==null) { preview.setTile(null); return }
+        val selection=state.selection ?: return
+        if(bitmapSelection!=selection || isDestroyed || tileWorker.isShutdown) return
+        tileJob=tileWorker.submit {
+            val result=runCatching { loadPreviewRegion(applicationContext,selection,region) }
+            runOnUiThread {
+                val decoded=result.getOrNull() ?: return@runOnUiThread
+                if(ticket!=tileGeneration || isDestroyed || state.selection!=selection) {
+                    decoded.bitmap.recycle()
+                } else preview.setTile(decoded)
+            }
+        }
+    }
+    private fun updateZoomControls() {
+        if(!::zoomValue.isInitialized) return
+        zoomValue.text="倍率 ${(previewZoom*100).toInt()}%"
+        zoomMinus.isEnabled=bitmap!=null && previewZoom>1.001f
+        zoomPlus.isEnabled=bitmap!=null && previewZoom<PreviewTransform.MAX_ZOOM-.001f
+        zoomReset.isEnabled=zoomMinus.isEnabled
+        for(b in listOf(zoomMinus,zoomPlus,zoomReset)) b.alpha=if(b.isEnabled) 1f else .45f
+    }
     private fun changePageCount(delta: Int) {
         if(state.uri==null) return
         state.pages=PageLayout.even(state.pages.count+delta)
@@ -239,6 +314,7 @@ class MainActivity : Activity() {
         opacityValue.text="${(state.opacity*100).toInt()}%"
         val layout=state.pages
         preview.setImage(bitmap,state.crop,state.opacity,layout)
+        updateZoomControls()
         pageCount.text=if(layout.count==1) "ページ分割なし" else "${layout.count}ページ"
         pageMinus.isEnabled=state.uri!=null && layout.count>1
         pagePlus.isEnabled=state.uri!=null && layout.count<PageLayout.MAX_PAGES
@@ -246,6 +322,9 @@ class MainActivity : Activity() {
         pagePlus.alpha=if(pagePlus.isEnabled) 1f else .45f
         clearImage.isEnabled=state.uri!=null
         clearImage.alpha=if(clearImage.isEnabled) 1f else .45f
+        resetCrop.isEnabled=state.uri!=null
+        resetCrop.alpha=if(resetCrop.isEnabled) 1f else .45f
+        updateOverlayToggle()
     }
     private fun onSeek(change:(Int)->Unit,stop:()->Unit)=object:SeekBar.OnSeekBarChangeListener {
         override fun onProgressChanged(s:SeekBar,p:Int,fromUser:Boolean) { if(fromUser) change(p) }
@@ -270,11 +349,18 @@ class MainActivity : Activity() {
     }
     override fun onStart() {
         super.onStart()
+        OverlayService.addRunningObserver(overlayObserver)
         getSharedPreferences("overlay",MODE_PRIVATE).registerOnSharedPreferenceChangeListener(selectionListener)
     }
     override fun onStop() {
+        OverlayService.removeRunningObserver(overlayObserver)
         getSharedPreferences("overlay",MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(selectionListener)
         super.onStop()
     }
-    override fun onDestroy() { generation++; job?.cancel(true); worker.shutdownNow(); preview.setImage(null,Crop(),1f); bitmap=null; super.onDestroy() }
+    override fun onDestroy() {
+        generation++; job?.cancel(true); worker.shutdownNow()
+        tileGeneration++; tileJob?.cancel(true); tileWorker.shutdownNow()
+        preview.setImage(null,Crop(),1f); bitmap=null
+        super.onDestroy()
+    }
 }

@@ -104,6 +104,8 @@ image_top = (t+b-2000*scale)/2
 center_x = (l+r)/2
 show = bounds("text", "オーバーレイ表示")
 plus = bounds("content-desc","ページ数を増やす")
+zoom_plus = bounds("content-desc","プレビュー拡大")
+zoom_reset = bounds("text","全体表示")
 time.sleep(1)
 record = subprocess.Popen(["adb", "shell", "screenrecord", "--bit-rate", "2500000",
                            "--time-limit", "45", "/sdcard/imageoverlay-demo.mp4"])
@@ -124,6 +126,14 @@ try:
     time.sleep(.5)
     assert float(pref_values()["pageCuts"].split(",")[0]) < .32
     screenshot("crop.png")
+    for _ in range(3):
+        tap((zoom_plus[0]+zoom_plus[2])/2,(zoom_plus[1]+zoom_plus[3])/2)
+        time.sleep(.3)
+    time.sleep(1)
+    screenshot("zoom.png")
+    tap((zoom_reset[0]+zoom_reset[2])/2,(zoom_reset[1]+zoom_reset[3])/2)
+    time.sleep(.4)
+    assert len(pref_values()["pageCuts"].split(","))==2, "Zoom changed page layout"
     tap((show[0]+show[2])/2, (show[1]+show[3])/2)
     time.sleep(2)
     shell("input keyevent KEYCODE_HOME")
@@ -172,8 +182,10 @@ def assert_no_selection():
 # A clear operation must stop the overlay and preserve the source.
 shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
 time.sleep(1)
+bounds("text","表示を終了")
 press("画像の選択を解除")
 assert_no_selection()
+bounds("text","オーバーレイ表示")
 shell(f"run-as {PKG} test -f files/demo.png")
 time.sleep(1)
 assert b"ServiceRecord" not in shell(f"dumpsys activity services {PKG}/io.github.zerodivideerror.imageoverlay.OverlayService")

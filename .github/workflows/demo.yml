@@ -87,7 +87,7 @@ jobs:
             <img src="docs/demo/demo.gif" width="320" alt="トリミングとオーバーレイ操作のデモ">
           </p>
 
-          [操作動画（MP4）](docs/demo/demo.mp4) · [ページ送り](docs/demo/controls.png) · [2ページ目](docs/demo/page2.png)
+          [操作動画（MP4）](docs/demo/demo.mp4) · [ページ送り](docs/demo/controls.png) · [2ページ目](docs/demo/page2.png) · [編集プレビューの拡大](docs/demo/zoom.png)
 
           Android 15エミュレーターで撮影した実際の開発版アプリの操作です。画像はデモ専用のサンプルです。
           '''

@@ -20,6 +20,14 @@ class OverlayService : Service() {
         const val CHANNEL = "overlay"
         const val ID = 1
         @Volatile var running = false
+            private set
+        private val observers=java.util.concurrent.CopyOnWriteArraySet<()->Unit>()
+        fun addRunningObserver(observer: ()->Unit) { observers.add(observer); observer() }
+        fun removeRunningObserver(observer: ()->Unit) { observers.remove(observer) }
+        private fun publishRunning(value: Boolean) {
+            running=value
+            for(observer in observers) observer()
+        }
     }
     private lateinit var state: OverlayState
     private lateinit var wm: WindowManager
@@ -87,7 +95,7 @@ class OverlayService : Service() {
             else startForeground(ID, notification())
             if(intent?.action == STOP || !Settings.canDrawOverlays(this) || state.selection == null) { stopSelf(); return START_NOT_STICKY }
             if(intent?.action == TOGGLE) state.passThrough = !state.passThrough
-            running = true
+            publishRunning(true)
             loadCurrentPage()
         } catch (e: Exception) { fail(e) }
         return START_NOT_STICKY
@@ -284,7 +292,7 @@ class OverlayService : Service() {
     }
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); if(root!=null) runCatching { applySettings() }.onFailure { fail(it) } }
     override fun onDestroy() {
-        running=false; generation++; job?.cancel(true); worker.shutdownNow(); hideCloseButton()
+        publishRunning(false); generation++; job?.cancel(true); worker.shutdownNow(); hideCloseButton()
         photo?.setImageDrawable(null)
         root?.let { runCatching { wm.removeViewImmediate(it) } }; root=null
         photo=null; close=null; navigation=null; previous=null; nextPage=null; pageLabel=null; lp=null

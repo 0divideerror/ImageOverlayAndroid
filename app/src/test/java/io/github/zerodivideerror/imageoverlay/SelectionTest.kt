@@ -101,7 +101,7 @@ class SelectionTest {
 
     @Test fun preferencesDefaultsAndClamping() {
         val state=OverlayState(Preferences().prefs){}
-        assertEquals(.8f,state.opacity,.001f)
+        assertEquals(1f,state.opacity,.001f)
         assertFalse(state.passThrough)
         assertNull(state.geometry)
         state.opacity=-10f; assertEquals(.1f,state.opacity,.001f)

@@ -79,7 +79,7 @@ class OverlayState internal constructor(
         get() = PageLayout.decode(prefs.getString("pageCuts","") ?: "",prefs.getInt("pageIndex",0))
         set(value) { prefs.edit().putString("pageCuts",value.encode()).putInt("pageIndex",value.index).apply() }
     var opacity: Float
-        get() = prefs.getFloat("opacity", .8f)
+        get() = prefs.getFloat("opacity", 1f)
         set(value) { prefs.edit().putFloat("opacity", value.coerceIn(.1f,1f)).apply() }
     var crop: Crop
         get() = Crop(prefs.getFloat("left",0f),prefs.getFloat("top",0f),prefs.getFloat("right",0f),prefs.getFloat("bottom",0f)).normalized()

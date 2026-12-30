@@ -11,10 +11,18 @@ import android.net.Uri
 
 data class PageRequest(val selection: ImageSelection, val crop: Crop, val pages: PageLayout)
 
+data class DecodedRegion(val bitmap: Bitmap,val region: PreviewRegion)
+
 /** Decode only the current page from the original whenever the format supports region decoding. */
+fun loadPage(context: Context, request: PageRequest, maxSide: Int = 2048): Bitmap =
+    decodeRegion(context,request.selection.uri,maxSide) { w,h -> request.pages.bounds(request.crop,w,h) }.bitmap
+
+fun loadPreviewRegion(context: Context,selection: ImageSelection,region: PreviewRegion): DecodedRegion =
+    decodeRegion(context,selection.uri,1536) { w,h -> region.bounds(w,h) }
+
 @Suppress("DEPRECATION")
-fun loadPage(context: Context, request: PageRequest, maxSide: Int = 2048): Bitmap {
-    val uri=Uri.parse(request.selection.uri)
+private fun decodeRegion(context: Context, sourceUri: String, maxSide: Int, bounds: (Int,Int)->IntArray): DecodedRegion {
+    val uri=Uri.parse(sourceUri)
     val resolver=context.contentResolver
     // ImageDecoder honors EXIF rotation; the region decoder uses unrotated source coordinates.
     // Fall back for rotated images and unsupported formats rather than crop the wrong region.
@@ -28,12 +36,13 @@ fun loadPage(context: Context, request: PageRequest, maxSide: Int = 2048): Bitma
             resolver.openInputStream(uri)?.use { input ->
                 val reader=BitmapRegionDecoder.newInstance(input,false) ?: return@use null
                 try {
-                    val b=request.pages.bounds(request.crop,reader.width,reader.height)
+                    val b=bounds(reader.width,reader.height)
                     val sample=regionSample(b[2]-b[0],b[3]-b[1],maxSide)
-                    reader.decodeRegion(Rect(b[0],b[1],b[2],b[3]),BitmapFactory.Options().apply {
+                    val decoded=reader.decodeRegion(Rect(b[0],b[1],b[2],b[3]),BitmapFactory.Options().apply {
                         inSampleSize=sample
                         inPreferredConfig=Bitmap.Config.ARGB_8888
                     })
+                    decoded?.let { DecodedRegion(it,PreviewRegion.fromBounds(b,reader.width,reader.height)) }
                 } finally { reader.recycle() }
             }
         } catch(e: java.io.IOException) { null }
@@ -42,14 +51,17 @@ fun loadPage(context: Context, request: PageRequest, maxSide: Int = 2048): Bitma
         if(region!=null) return region
     }
     // Fallback keeps the total decoded image bounded (and correctly oriented).
-    return ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver,uri)) { decoder,info,_ ->
+    var decodedBounds=PreviewRegion(0f,0f,1f,1f)
+    val decoded=ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver,uri)) { decoder,info,_ ->
         decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
         decoder.memorySizePolicy=ImageDecoder.MEMORY_POLICY_LOW_RAM
         val size=decodeSize(info.size.width,info.size.height,maxSide)
         if(size.width!=info.size.width || size.height!=info.size.height) decoder.setTargetSize(size.width,size.height)
-        val b=request.pages.bounds(request.crop,size.width,size.height)
+        val b=bounds(size.width,size.height)
+        decodedBounds=PreviewRegion.fromBounds(b,size.width,size.height)
         decoder.setCrop(Rect(b[0],b[1],b[2],b[3]))
     }
+    return DecodedRegion(decoded,decodedBounds)
 }
 
 fun regionSample(width: Int,height: Int,maxSide: Int): Int {

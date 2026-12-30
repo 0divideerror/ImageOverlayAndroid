@@ -6,11 +6,24 @@ import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.hypot
 
 /** Displays the entire source, with an editable crop rectangle in source coordinates. */
 class CropPreview(context: Context) : View(context) {
     var onCropCommitted: (Crop) -> Unit = {}
     var onPagesCommitted: (PageLayout) -> Unit = {}
+    var onViewportChanged: (PreviewRegion?) -> Unit = {}
+    var onZoomChanged: (Float) -> Unit = {}
+    private var transform=PreviewTransform()
+    private var tile: DecodedRegion?=null
+    private var baseW=0f
+    private var baseH=0f
+    private var multiGesture=false
+    private var pinching=false
+    private var panSingle=false
+    private var lastX=0f
+    private var lastY=0f
+    private var lastSpan=1f
     private var pages=PageLayout.even(1)
     private var startPages=pages
     private var activeCut=-1
@@ -29,10 +42,43 @@ class CropPreview(context: Context) : View(context) {
         isClickable=true
     }
     fun setImage(source: Bitmap?, current: Crop, alpha: Float, layout: PageLayout=PageLayout.even(1)) {
-        bitmap=source
+        if(bitmap !== source) {
+            bitmap=source
+            resetZoom()
+        }
         crop=current.normalized()
         pages=layout
         opacity=alpha.coerceIn(.1f,1f)
+        invalidate()
+    }
+    fun zoomBy(factor: Float) {
+        viewportGesture(factor,width/2f,height/2f,width/2f,height/2f)
+        requestVisibleTile()
+    }
+    fun resetZoom() {
+        transform=PreviewTransform()
+        tile=null
+        onZoomChanged(1f)
+        onViewportChanged(null)
+        invalidate()
+    }
+    fun setTile(region: DecodedRegion?) {
+        tile=region
+        invalidate()
+    }
+    private fun requestVisibleTile() {
+        if(transform.zoom<=1.01f || !layoutImage()) {
+            tile=null; onViewportChanged(null); invalidate(); return
+        }
+        onViewportChanged(PreviewRegion.visible(image.left,image.top,image.width(),image.height(),
+            width.toFloat(),height.toFloat()))
+    }
+    private fun viewportGesture(factor: Float,fromX: Float,fromY: Float,toX: Float,toY: Float) {
+        if(!layoutImage()) return
+        val pad=dp(18).toFloat()
+        transform=transform.gesture(factor,fromX-width/2f,fromY-height/2f,toX-width/2f,toY-height/2f,
+            baseW,baseH,width-2*pad,height-2*pad)
+        onZoomChanged(transform.zoom)
         invalidate()
     }
     private fun layoutImage(): Boolean {
@@ -40,9 +86,14 @@ class CropPreview(context: Context) : View(context) {
         if(source.isRecycled || width<=dp(36) || height<=dp(36)) return false
         val pad=dp(18).toFloat()
         val scale=min((width-2*pad)/source.width,(height-2*pad)/source.height)
-        val w=source.width*scale
-        val h=source.height*scale
-        image.set((width-w)/2,(height-h)/2,(width+w)/2,(height+h)/2)
+        baseW=source.width*scale
+        baseH=source.height*scale
+        transform=transform.constrained(baseW,baseH,width-2*pad,height-2*pad)
+        val w=baseW*transform.zoom
+        val h=baseH*transform.zoom
+        val cx=width/2f+transform.x
+        val cy=height/2f+transform.y
+        image.set(cx-w/2,cy-h/2,cx+w/2,cy+h/2)
         frame.set(image.left+crop.left*w,image.top+crop.top*h,
                   image.right-crop.right*w,image.bottom-crop.bottom*h)
         return !image.isEmpty
@@ -59,6 +110,12 @@ class CropPreview(context: Context) : View(context) {
         val source=bitmap ?: return
         paint.style=Paint.Style.FILL; paint.alpha=255
         canvas.drawBitmap(source,null,image,paint)
+        tile?.let { detail ->
+            val b=detail.region
+            if(!detail.bitmap.isRecycled) canvas.drawBitmap(detail.bitmap,null,RectF(
+                image.left+b.left*image.width(),image.top+b.top*image.height(),
+                image.left+b.right*image.width(),image.top+b.bottom*image.height()),paint)
+        }
         // Shade the discarded area without modifying the source bitmap.
         paint.color=0xA8000000.toInt()
         canvas.drawRect(image.left,image.top,image.right,frame.top,paint)
@@ -93,8 +150,9 @@ class CropPreview(context: Context) : View(context) {
                 canvas.drawLine(frame.left,y,frame.right,y,paint)
                 paint.color=0xFF007D76.toInt(); paint.strokeWidth=dp(2).toFloat()
                 canvas.drawLine(frame.left,y,frame.right,y,paint)
-                canvas.drawCircle(frame.centerX(),y,dp(6).toFloat(),paint)
-                paint.color=Color.WHITE; canvas.drawCircle(frame.centerX(),y,dp(3).toFloat(),paint)
+                val handleX=visibleDividerX()
+                canvas.drawCircle(handleX,y,dp(6).toFloat(),paint)
+                paint.color=Color.WHITE; canvas.drawCircle(handleX,y,dp(3).toFloat(),paint)
             }
             paint.textSize=dp(12).toFloat(); paint.textAlign=Paint.Align.LEFT
             for(i in 0 until pages.count) {
@@ -114,6 +172,11 @@ class CropPreview(context: Context) : View(context) {
             paint.color=0xFF263A33.toInt(); canvas.drawCircle(x,y,dp(7).toFloat(),paint)
             paint.color=Color.WHITE; canvas.drawCircle(x,y,dp(5).toFloat(),paint)
         }
+    }
+    private fun visibleDividerX(): Float {
+        val l=frame.left.coerceAtLeast(0f)
+        val r=frame.right.coerceAtMost(width.toFloat())
+        return if(r>=l) (l+r)/2f else frame.centerX()
     }
     private fun pickHandle(x:Float,y:Float): CropHandle? {
         val slop=dp(22).toFloat()
@@ -141,38 +204,71 @@ class CropPreview(context: Context) : View(context) {
         when(event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if(!layoutImage()) return false
-                activeCut=-1
-                if(pages.count>1 && abs(event.x-frame.centerX())<=dp(24) && frame.height()>0f) {
+                multiGesture=false; pinching=false; panSingle=false; activeCut=-1
+                if(pages.count>1 && abs(event.x-visibleDividerX())<=dp(24) && frame.height()>0f) {
                     val tolerance=min(dp(14).toFloat(),frame.height()/pages.count/3f)
                     activeCut=pages.cuts.indices.minByOrNull { abs(event.y-(frame.top+frame.height()*pages.cuts[it])) }
                         ?.takeIf { abs(event.y-(frame.top+frame.height()*pages.cuts[it]))<=tolerance } ?: -1
                 }
-                handle=if(activeCut>=0) null else pickHandle(event.x,event.y) ?: return false
+                handle=if(activeCut>=0) null else pickHandle(event.x,event.y)
+                panSingle=handle==null && activeCut<0 && transform.zoom>1f
                 startCrop=crop; startPages=pages; startX=event.x; startY=event.y
-                parent?.requestDisallowInterceptTouchEvent(true)
+                lastX=event.x; lastY=event.y
+                if(handle!=null || activeCut>=0 || panSingle) parent?.requestDisallowInterceptTouchEvent(true)
+                // Accept the touch even outside the crop: a second pointer may start a pinch.
                 return true
             }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // A pinch wins over a tentative one-finger edit. Never commit that edit.
+                if(!multiGesture) { crop=startCrop; pages=startPages }
+                multiGesture=true; handle=null; activeCut=-1; panSingle=false
+                parent?.requestDisallowInterceptTouchEvent(true)
+                pinching=event.pointerCount==2
+                if(pinching) {
+                    lastX=(event.getX(0)+event.getX(1))/2
+                    lastY=(event.getY(0)+event.getY(1))/2
+                    lastSpan=hypot(event.getX(0)-event.getX(1),event.getY(0)-event.getY(1)).coerceAtLeast(1f)
+                }
+                invalidate(); return true
+            }
             MotionEvent.ACTION_MOVE -> {
-                if(activeCut>=0) pages=startPages.moveCut(activeCut,(event.y-frame.top)/frame.height())
-                else {
-                    val active=handle ?: return false
-                    crop=startCrop.drag(active,(event.x-startX)/image.width(),(event.y-startY)/image.height())
+                if(multiGesture) {
+                    if(pinching && event.pointerCount==2) {
+                        val x=(event.getX(0)+event.getX(1))/2
+                        val y=(event.getY(0)+event.getY(1))/2
+                        val span=hypot(event.getX(0)-event.getX(1),event.getY(0)-event.getY(1)).coerceAtLeast(1f)
+                        viewportGesture(span/lastSpan,lastX,lastY,x,y)
+                        lastX=x; lastY=y; lastSpan=span
+                    }
+                    return true
+                }
+                if(panSingle) {
+                    viewportGesture(1f,lastX,lastY,event.x,event.y)
+                    lastX=event.x; lastY=event.y
+                } else if(activeCut>=0) {
+                    pages=startPages.moveCut(activeCut,(event.y-frame.top)/frame.height())
+                } else {
+                    handle?.let { crop=startCrop.drag(it,(event.x-startX)/image.width(),(event.y-startY)/image.height()) }
                 }
                 invalidate()
                 return true
             }
+            MotionEvent.ACTION_POINTER_UP -> { pinching=false; return true }
             MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> {
-                if(handle==null && activeCut<0) return false
-                if(event.actionMasked==MotionEvent.ACTION_CANCEL) { crop=startCrop; pages=startPages }
-                else {
+                if(multiGesture || panSingle) {
+                    requestVisibleTile()
+                } else if(event.actionMasked==MotionEvent.ACTION_CANCEL) {
+                    crop=startCrop; pages=startPages
+                } else if(handle!=null || activeCut>=0) {
                     if(activeCut>=0) onPagesCommitted(pages) else onCropCommitted(crop)
                     performClick()
                 }
-                handle=null; activeCut=-1; parent?.requestDisallowInterceptTouchEvent(false)
+                handle=null; activeCut=-1; multiGesture=false; pinching=false; panSingle=false
+                parent?.requestDisallowInterceptTouchEvent(false)
                 invalidate()
                 return true
             }
-            else -> return handle!=null || activeCut>=0
+            else -> return true
         }
     }
     override fun performClick():Boolean { super.performClick(); return true }
