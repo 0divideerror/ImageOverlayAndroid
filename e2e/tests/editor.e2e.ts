@@ -167,8 +167,11 @@ test('INFO-01 INFO-02 about screen presents privacy and license offline in both 
   const full = screen.getByText('Full license (authoritative English text)');
   await screen.scrollUntilVisible(full, { direction: 'down' });
   await expect(full).toBeVisible();
-  await app.back();
-  await screen.scrollUntilVisible(screen.getByLabel('Language / 言語: English'), { direction: 'up' });
+  // The information screen has a fixed back control; wait for the editor before scrolling.
+  await screen.getByLabel('Back', { exact: true }).tap();
+  await waitState('editor is foreground after leaving About', s => /MainActivity/.test(s.foreground));
+  await screen.scrollTo('top');
+  await expect(screen.getByLabel('Language / 言語: English')).toBeVisible();
   await screen.getByLabel('Language / 言語: English').tap();
   await screen.getByText('日本語').tap();
   const japanese = screen.getByText('アプリについて', { exact: true });
