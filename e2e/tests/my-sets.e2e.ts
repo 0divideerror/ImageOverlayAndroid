@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { editing, named, seed, state, waitState } from '../support';
+import { editing, named, relaunch, seed, state, waitState } from '../support';
 import { test } from '@e2e-dev/mobile';
 import { expect } from 'e2e';
 
 /** Verify the complete saved-set lifecycle using the debug app and a synthetic source. */
-test('SET-01 SET-03 SET-06 SET-07 a saved set can be created renamed found by search and deleted', async ({ app, screen }) => {
+test('SET-01 SET-03 SET-06 SET-07 a saved set can be created renamed found by search and deleted', async ({ screen }) => {
   seed();
-  await app.open();
+  relaunch();
   await expect(screen.getByText('Change image')).toBeVisible();
   await screen.getByRole('button', /^My sets$/i).tap();
   await expect(screen.getByText('No saved sets yet.')).toBeVisible();
@@ -31,9 +31,9 @@ test('SET-01 SET-03 SET-06 SET-07 a saved set can be created renamed found by se
 });
 
 /** SET-04/05: An update must be confirmed and later load the edited state, not the stale record. */
-test('SET-04 SET-05 cancel update then confirm update and restore the resulting set', async ({ app, screen }) => {
+test('SET-04 SET-05 cancel update then confirm update and restore the resulting set', async ({ screen }) => {
   seed('saved');
-  await app.open();
+  relaunch();
   await expect(screen.getByText('Image selected')).toBeVisible();
   const old = named(state(), 'Reference receipt');
   await screen.getByText('My sets').tap();
@@ -54,9 +54,9 @@ test('SET-04 SET-05 cancel update then confirm update and restore the resulting 
 });
 
 /** SET-05/08: A missing saved source cannot be loaded, and must not disrupt a valid current image. */
-test('SET-05 SET-08 missing saved source disables loading and preserves current selection', async ({ app, screen }) => {
+test('SET-05 SET-08 missing saved source disables loading and preserves current selection', async ({ screen }) => {
   seed('missing-set');
-  await app.open();
+  relaunch();
   await expect(screen.getByText('Image selected')).toBeVisible();
   const before = state();
   await screen.getByText('My sets').tap();
@@ -70,9 +70,9 @@ test('SET-05 SET-08 missing saved source disables loading and preserves current 
 });
 
 /** SET-02/03/06: Conflicting names and cancelled deletions must not mutate the saved records. */
-test('SET-02 SET-03 SET-06 duplicate rename and cancelled deletion leave both records unchanged', async ({ app, screen }) => {
+test('SET-02 SET-03 SET-06 duplicate rename and cancelled deletion leave both records unchanged', async ({ screen }) => {
   seed('two-sets');
-  await app.open();
+  relaunch();
   await expect(screen.getByText('Image selected')).toBeVisible();
   const before = state();
   await screen.getByText('My sets').tap();
@@ -94,9 +94,9 @@ test('SET-02 SET-03 SET-06 duplicate rename and cancelled deletion leave both re
 });
 
 /** SET-01/05: Restore the saved content after the current image is cleared; verify all stored edit fields. */
-test('SET-01 SET-05 saved crop pages and overlap restore after clearing the editor', async ({ app, screen }) => {
+test('SET-01 SET-05 saved crop pages and overlap restore after clearing the editor', async ({ screen }) => {
   seed('saved');
-  await app.open();
+  relaunch();
   await expect(screen.getByText('Image selected')).toBeVisible();
   const original = named(state(), 'Reference receipt');
   await screen.getByLabel('Clear selection').tap();

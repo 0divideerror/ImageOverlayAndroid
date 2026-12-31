@@ -12,6 +12,8 @@ export default {
   retries: 0,
   timeout: 180_000,
   assertionTimeout: 15_000,
-  video: 'retain-on-failure',
+  // CI locator tests do not need continuous recording; retain failure diagnostics.
+  video: 'off',
+  trace: 'retain-on-failure',
   reporters: ['list', 'junit'],
 } satisfies E2EConfig;

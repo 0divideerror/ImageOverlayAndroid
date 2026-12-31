@@ -1,0 +1,428 @@
+#!/usr/bin/env python3
+"""Mandatory ADB assertions previously covered only by the optional locator suite."""
+import argparse
+import collections
+import os
+import re
+import subprocess
+import sys
+import time
+import traceback
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+# Use the same synthetic fixtures and persisted-state decoder as the optional
+# locator tests. The change policy treats this shared fixture as a full CI input.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "e2e"))
+import fixture
+
+PKG = fixture.PKG
+SERIAL = fixture.SERIAL
+PROFILE = collections.defaultdict(lambda: [0, 0.0])
+
+
+def measured(category, action):
+    """Count and time expensive operations without changing their assertions."""
+    started = time.monotonic()
+    try:
+        return action()
+    finally:
+        PROFILE[category][0] += 1
+        PROFILE[category][1] += time.monotonic() - started
+
+
+def command(*args):
+    return fixture.adb("shell", *args)
+
+
+def seed(scenario="default"):
+    """Reset the disposable preview package before each independent scenario."""
+    def reset():
+        subprocess.run([sys.executable, fixture.__file__, "--scenario", scenario], check=True)
+        fixture.launch_editor()
+    measured("fixture", reset)
+
+
+def state():
+    """Read independent on-device preference and service evidence."""
+    return measured("state", fixture.read_state)
+
+
+def wait_state(description, predicate, timeout=20):
+    deadline = time.monotonic() + timeout
+    while True:
+        current = state()
+        if predicate(current):
+            return current
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"{description}: {current}")
+        time.sleep(.25)
+
+
+def editing(s):
+    return {k: s[k] for k in ("uri", "crop", "cuts", "index", "overlap")}
+
+
+def named(s, name):
+    return next(x for x in s["sets"] if x["name"] == name)
+
+
+def hierarchy():
+    """Require a fresh UI tree and collect the dump time, without separate ADB launches."""
+    path = "/sdcard/extra-regression.xml"
+    try:
+        def dump():
+            return command(f"rm -f {path} && uiautomator dump {path} >/dev/null && cat {path}")
+        root = ET.fromstring(measured("hierarchy", dump))
+        return root if root.tag == "hierarchy" and next(root.iter("node"), None) is not None else None
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
+        return None
+
+
+def rectangle(node):
+    """Return a non-empty screen rectangle from an Android accessibility node."""
+    coords = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+    if len(coords) == 4 and coords[2] > coords[0] and coords[3] > coords[1]:
+        return coords
+    return None
+
+
+def scroll_points(root, direction, alternate=False):
+    """Swipe inside the visible ScrollView, avoiding the editor crop/slider surfaces."""
+    containers = []
+    for node in root.iter("node"):
+        if node.get("class", "").endswith("ScrollView") or node.get("scrollable") == "true":
+            rect = rectangle(node)
+            if rect:
+                containers.append((node, rect))
+    if not containers:
+        return None
+    # The About screen's padded ScrollView starts inside its root. Swiping at a
+    # fixed screen-edge x would land *outside* it. The editor instead needs an
+    # interior margin lane because a center swipe can edit the crop or page layout.
+    about = [item for item in containers if item[0].get("resource-id", "").endswith(":id/about_scroll")]
+    node, (left, top, right, bottom) = max(
+        about or containers, key=lambda item: (item[1][2]-item[1][0]) * (item[1][3]-item[1][1]))
+    width, height = right-left, bottom-top
+    if width < 20 or height < 100:
+        return None
+    lane = max(2, int(width * (.12 if about else .03)))
+    x = right - lane if alternate else left + lane
+    high, low = top + int(height * .23), top + int(height * .79)
+    return (x, low, x, high) if direction == "down" else (x, high, x, low)
+
+
+def visible_labels(root):
+    """Keep a bounded diagnostic list of visible text and accessibility descriptions."""
+    if root is None:
+        return []
+    return [(node.get("text", "")[:160], node.get("content-desc", "")[:160])
+            for node in root.iter("node") if rectangle(node)
+            and (node.get("text") or node.get("content-desc"))][:60]
+
+
+def find(label, *, prefix=False, enabled=None, scroll=None, package=None, dialog=False):
+    """Poll a fresh UI tree and scroll within the real viewport only when necessary."""
+    root = None
+    previous_labels = None
+    alternate = False
+    for _ in range(12 if scroll else 8):
+        root = hierarchy()
+        if root is not None:
+            matches = []
+            for node in root.iter("node"):
+                values = (node.get("text", ""), node.get("content-desc", ""))
+                if dialog:
+                    # Android AlertDialog renders button text in uppercase on some themes.
+                    # Restrict case folding to the button, never a matching dialog title.
+                    if (node.get("class") != "android.widget.Button"
+                            or node.get("text", "").casefold() != label.casefold()):
+                        continue
+                elif not any(x.startswith(label) if prefix else x == label for x in values):
+                    continue
+                if enabled is not None and (node.get("enabled") == "true") != enabled:
+                    continue
+                if package and package not in node.get("package", ""):
+                    continue
+                coords = rectangle(node)
+                if coords:
+                    matches.append((node.get("clickable") == "true", coords))
+            if matches:
+                return max(matches, key=lambda match: match[0])[1]
+            if scroll:
+                labels = visible_labels(root)
+                if previous_labels == labels:
+                    alternate = not alternate
+                previous_labels = labels
+                points = scroll_points(root, scroll, alternate)
+                if points:
+                    command("input", "swipe", *map(str, points), "450")
+                    continue
+        time.sleep(.25)
+    raise AssertionError(f"Visible UI not found: {label!r} (enabled={enabled}); "
+                         f"visible labels={visible_labels(root)!r}")
+
+def click(label, *, prefix=False, scroll=None, dialog=False):
+    l, t, r, b = find(label, prefix=prefix, enabled=True, scroll=scroll, dialog=dialog)
+    command("input", "tap", str((l+r)//2), str((t+b)//2))
+
+
+def back():
+    command("input", "keyevent", "KEYCODE_BACK")
+
+
+def replace_text(previous, value):
+    """Replace the focused dialog text by real key input, and verify it."""
+    find(previous)
+    command("input", "keyevent", "KEYCODE_MOVE_END")
+    command("input", "keyevent", *["KEYCODE_DEL"] * len(previous))
+    command("input", "text", value.replace(" ", "%s"))
+    find(value)
+
+
+def cancel_picker():
+    """Wait for a real interactive DocumentsUI hierarchy before sending Back."""
+    wait_state("document picker opened", lambda s: "documentsui" in s["foreground"].lower())
+    for _ in range(20):
+        root = hierarchy()
+        if root is not None and any("documentsui" in n.get("package", "").lower()
+                                    and n.get("clickable") == "true"
+                                    and n.get("enabled") == "true" for n in root.iter("node")):
+            break
+        time.sleep(.5)
+    else:
+        raise AssertionError("Document picker was not interactive")
+    back()
+    wait_state("editor resumed", lambda s: PKG in s["foreground"] and "MainActivity" in s["foreground"])
+
+
+def editor_regressions():
+    """IMG-01 and EDIT-01/02/03: cancellation and editing preserve unrelated state."""
+    seed("edited")
+    find("Image selected")
+    before = state()
+    click("Change image")
+    find("Image actions")
+    click("Change image")
+    cancel_picker()
+    find("Image selected")
+    assert editing(state()) == editing(before)
+    click("Zoom in")
+    find("Zoom 150%")
+    assert editing(state()) == editing(before)
+    click("Fit image")
+    find("Zoom 100%")
+    click("Reset crop")
+    wait_state("crop reset preserves layout", lambda s: s["crop"] == [0, 0, 0, 0]
+               and s["cuts"] == before["cuts"] and s["overlap"] == 20)
+    click("Increase page count")
+    find("3 pages")
+    wait_state("page count increases", lambda s: len(s["cuts"].split(",")) == 2
+               and s["index"] == 0 and s["overlap"] == 20)
+    click("Decrease page count")
+    find("2 pages")
+    wait_state("page count decreases", lambda s: s["cuts"] == "0.5" and s["sourceExists"])
+    print("PASS: existing image picker cancellation, transient zoom, crop and page reset")
+
+
+def overlay_regressions():
+    """OVL-01/02/05/06: explicit service and permission behavior, touch-through persistence."""
+    seed()
+    find("Image selected")
+    initial = state()
+    assert initial["opacity"] == 1 and not initial["touchThrough"] and not initial["running"]
+    click("Show overlay")
+    wait_state("overlay starts", lambda s: s["running"])
+    find("Overlay is visible")
+    click("Stop overlay")
+    wait_state("overlay stops", lambda s: not s["running"])
+    fixture.launch_editor()
+    find("Image selected")
+    assert not state()["running"] and state()["uri"] == initial["uri"]
+    click("Touch through", scroll="down")
+    wait_state("touch-through enabled without opacity change", lambda s: s["touchThrough"] and s["opacity"] == 1)
+    fixture.launch_editor()
+    find("Image selected")
+    assert state()["touchThrough"]
+    click("Touch through", scroll="down")
+    wait_state("touch-through disabled", lambda s: not s["touchThrough"] and s["opacity"] == 1)
+    seed("denied")
+    find("Image selected")
+    click("Show overlay")
+    wait_state("permission Settings opened", lambda s: "com.android.settings" in s["foreground"])
+    back()
+    find("Show overlay", enabled=True)
+    current = state()
+    assert not current["running"] and current["uri"]
+    command("appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "allow")
+    print("PASS: overlay restart, touch-through, and denied permission")
+
+
+def about_regression():
+    """LOC-02 and INFO-01/02: both languages, restart, offline About, persistent edits."""
+    seed()
+    find("Image selected")
+    initial = state()
+    click("About ImageOverlay", scroll="down")
+    find("Privacy and data handling")
+    find("License and terms", scroll="down")
+    find("Full license (authoritative English text)", scroll="down")
+    click("Back")
+    wait_state("editor resumed", lambda s: "MainActivity" in s["foreground"])
+    click("Language / 言語: English", scroll="up")
+    click("日本語")
+    wait_state("Japanese persisted", lambda s: s["language"] == "ja")
+    fixture.launch_editor()
+    find("画像を変更")
+    assert editing(state()) == editing(initial)
+    click("アプリについて", scroll="down")
+    find("プライバシー・データの取り扱い")
+    find("ライセンス・利用条件", scroll="down")
+    find("ライセンス全文（英語原文）", scroll="down")
+    click("戻る")
+    wait_state("editor resumed", lambda s: "MainActivity" in s["foreground"])
+    final = state()
+    assert editing(final) == editing(initial) and final["sets"] == initial["sets"]
+    print("PASS: localized offline privacy and license; selection unchanged")
+
+
+def saved_set_regressions():
+    """IMG-04/SET-01..08: restore exact fields, cancel mutations, reject invalid loads."""
+    seed("saved")
+    find("Image selected")
+    initial = state()
+    original = named(initial, "Reference receipt")
+    click("Clear selection")
+    find("Tap to select an image")
+    cleared = wait_state("selection cleared", lambda s: s["uri"] is None and not s["running"] and s["sourceExists"])
+    assert cleared["sets"] == initial["sets"]
+    click("My sets")
+    find("Save current set", enabled=False)
+    click("Preview Reference receipt.", prefix=True)
+    find("Restore the saved image, crop and page layout.")
+    click("Load", dialog=True)
+    restored = wait_state("saved fields restored", lambda s: editing(s) == editing(original))
+    assert restored["sets"] == initial["sets"] and not restored["running"]
+
+    seed("saved")
+    old = named(state(), "Reference receipt")
+    click("My sets")
+    click("Update Reference receipt")
+    click("Cancel", dialog=True)
+    assert named(state(), "Reference receipt") == old
+    click("Update Reference receipt")
+    click("Update", dialog=True)
+    wait_state("confirmed update changes edits and timestamp",
+               lambda s: any(v["name"] == old["name"] and v["cuts"] == ""
+                             and v["timestamp"] > old["timestamp"] for v in s["sets"]))
+    click("Preview Reference receipt.", prefix=True)
+    find("Restore the saved image, crop and page layout.")
+    click("Load", dialog=True)
+    find("Image selected")
+    restored = state()
+    assert restored["cuts"] == "" and restored["overlap"] == 0 and restored["crop"] == [0, 0, 0, 0]
+
+    seed("missing-set")
+    before = state()
+    click("My sets")
+    click("Preview Missing receipt.", prefix=True)
+    find("The original image was deleted or cannot be accessed. Check the image or update the set.")
+    find("Load", enabled=False, dialog=True)
+    click("Cancel", dialog=True)
+    find("Preview Missing receipt.", prefix=True)
+    after = state()
+    assert editing(after) == editing(before) and after["sets"] == before["sets"]
+
+    seed("two-sets")
+    before = state()
+    click("My sets")
+    click("Rename Reference receipt")
+    replace_text("Reference receipt", "Other receipt")
+    click("Save", dialog=True)
+    find("That name is already in use.")
+    assert state()["sets"] == before["sets"]
+    click("Cancel", dialog=True)
+    click("Delete Reference receipt", scroll="down")
+    click("Cancel", dialog=True)
+    find("Preview Reference receipt.", prefix=True, scroll="up")
+    after = state()
+    assert after["sets"] == before["sets"] and after["sourceExists"]
+    print("PASS: saved set field restore and cancelled/invalid mutations")
+
+
+CASES = {
+    "editor": editor_regressions,
+    "overlay": overlay_regressions,
+    "about": about_regression,
+    "saved-sets": saved_set_regressions,
+}
+
+
+def collect_failure(case, directory):
+    """Preserve current UI, a screenshot, and foreground evidence without masking the error."""
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        print(f"Cannot create failure diagnostics directory: {error}", flush=True)
+        return
+    try:
+        root = hierarchy()
+        if root is not None:
+            ET.ElementTree(root).write(directory / f"{case}.xml", encoding="utf-8", xml_declaration=True)
+    except Exception as error:
+        print(f"UI hierarchy collection failed: {error}", flush=True)
+    try:
+        data = subprocess.check_output(["adb", "-s", SERIAL, "exec-out", "screencap", "-p"], timeout=15)
+        (directory / f"{case}.png").write_bytes(data)
+    except Exception as error:
+        print(f"Screenshot collection failed: {error}", flush=True)
+    try:
+        (directory / f"{case}.txt").write_text(fixture.foreground_activity(), encoding="utf-8")
+    except Exception as error:
+        print(f"Foreground collection failed: {error}", flush=True)
+
+
+def main():
+    """Run selected independent scenarios, or every scenario on normal mandatory CI."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--case", choices=CASES, action="append",
+                        help="Run only the named scenario; may be repeated. Default: all.")
+    parser.add_argument("--list", action="store_true", help="List cases without contacting ADB.")
+    args = parser.parse_args()
+    if args.list:
+        print("\n".join(CASES))
+        return
+    if not re.fullmatch(r"emulator-\d+", SERIAL) or command("getprop", "ro.kernel.qemu") != "1":
+        raise SystemExit("Dedicated emulator required")
+    command("run-as", PKG, "pwd")
+    command("wm", "size", "1080x2400")
+    command("wm", "density", "320")
+    command("settings", "put", "system", "accelerometer_rotation", "0")
+    command("settings", "put", "system", "user_rotation", "0")
+    # Disable OS animation consistently even when running a single case without
+    # capture_demo.py. Do not suppress app state transitions or UI assertions.
+    for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+        command("settings", "put", "global", setting, "0")
+    directory = Path(os.environ.get("RUNNER_TEMP", ".")) / "adb-diagnostics"
+    failed = []
+    for case in dict.fromkeys(args.case or CASES):
+        PROFILE.clear()
+        started = time.monotonic()
+        print(f"START: {case}", flush=True)
+        try:
+            CASES[case]()
+        except Exception as error:
+            traceback.print_exc()
+            print(f"FAIL: {case}: {error}", flush=True)
+            failed.append(case)
+            collect_failure(case, directory)
+        finally:
+            print(f"TIMING {case}: {time.monotonic()-started:.1f}s; "
+                  + ", ".join(f"{key}={count} calls/{elapsed:.1f}s"
+                              for key, (count, elapsed) in PROFILE.items()), flush=True)
+    if failed:
+        raise SystemExit("ADB regression failed: " + ", ".join(failed))
+
+
+if __name__ == "__main__":
+    main()

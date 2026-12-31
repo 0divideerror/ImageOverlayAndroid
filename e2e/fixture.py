@@ -6,6 +6,7 @@ import os
 import re
 import struct
 import subprocess
+import time
 import xml.etree.ElementTree as ET
 import zlib
 
@@ -20,6 +21,46 @@ def adb(*args, data=None):
     return subprocess.check_output(
         ["adb", "-s", SERIAL, *args], input=data, timeout=30
     ).decode().strip()
+
+
+def foreground_activity():
+    """Read the top resumed activity from the dedicated emulator."""
+    return next((line.strip() for line in adb("shell", "dumpsys", "activity", "activities").splitlines()
+                 if "topResumedActivity" in line or "mResumedActivity" in line), "")
+
+
+def launch_editor():
+    """Start the seeded debug editor without the framework's redundant close/open cycle."""
+    adb("shell", "am", "force-stop", PKG)
+    result = adb("shell", "am", "start", "-W", "-n", f"{PKG}/{ACTIVITY}")
+    if "Status: ok" not in result:
+        raise RuntimeError(f"Editor launch failed: {result}")
+    deadline = time.monotonic() + 15
+    foreground = foreground_activity()
+    while not (PKG in foreground and "MainActivity" in foreground) and time.monotonic() < deadline:
+        time.sleep(0.25)
+        foreground = foreground_activity()
+    if PKG not in foreground or "MainActivity" not in foreground:
+        raise RuntimeError(f"Editor not foreground after launch: {foreground}")
+
+
+def wait_for_picker_focus(timeout=30):
+    """A resumed Activity is not necessarily ready to receive input (cold-start ANR)."""
+    deadline = time.monotonic() + timeout
+    focus = ""
+    foreground = ""
+    while time.monotonic() < deadline:
+        foreground = foreground_activity()
+        if "documentsui" not in foreground.lower() or "PickActivity" not in foreground:
+            raise RuntimeError(f"Document picker is not the foreground activity: {foreground}")
+        focus = next((line.strip() for line in adb("shell", "dumpsys", "window", "windows").splitlines()
+                      if "mCurrentFocus=" in line), "")
+        # Require a real focused picker window, not an activity record or a splash/ANR dialog.
+        if re.search(r"\b(?:com\.google\.android\.documentsui|com\.android\.documentsui)/"
+                     r"[^\s}]*PickActivity\b", focus):
+            return
+        time.sleep(0.25)
+    raise RuntimeError(f"Document picker did not receive window focus: {foreground}; {focus}")
 
 
 def chunk(tag, data):
@@ -69,7 +110,7 @@ def read_preferences(name):
     return {node.attrib["name"]: node.attrib.get("value", node.text or "") for node in root}
 
 
-def report_state():
+def read_state():
     """Read independent persisted state and service evidence, including decoded set metadata."""
     prefs = read_preferences("overlay")
     sets = []
@@ -82,15 +123,19 @@ def report_state():
                          cuts=f[7], index=int(f[8]), overlap=int(f[9]), timestamp=int(f[10])))
     source = subprocess.run(["adb", "-s", SERIAL, "shell", "run-as", PKG, "test", "-f", "files/fixture.png"],
                             timeout=30, capture_output=True).returncode == 0
-    foreground = next((line.strip() for line in adb("shell", "dumpsys", "activity", "activities").splitlines()
-                       if "topResumedActivity" in line or "mResumedActivity" in line), "")
-    print(json.dumps(dict(foreground=foreground, uri=prefs.get("uri"), crop=[float(prefs.get(k, 0)) for k in ("left","top","right","bottom")],
+    foreground = foreground_activity()
+    return dict(foreground=foreground, uri=prefs.get("uri"), crop=[float(prefs.get(k, 0)) for k in ("left","top","right","bottom")],
                           cuts=prefs.get("pageCuts", ""), index=int(prefs.get("pageIndex", 0)),
                           overlap=int(prefs.get("pageOverlap", 0)), opacity=float(prefs.get("opacity", 1)),
                           touchThrough=prefs.get("pass", "false") == "true",
                           width=int(prefs["width"]) if "width" in prefs else None,
                           sets=sets, sourceExists=source, language=read_preferences("app_settings").get("language"),
-                          running="ServiceRecord" in adb("shell", "dumpsys", "activity", "services", f"{PKG}/{SERVICE}"))))
+                          running="ServiceRecord" in adb("shell", "dumpsys", "activity", "services", f"{PKG}/{SERVICE}"))
+
+
+def report_state():
+    """Serialize the same independently read state for existing E2E callers."""
+    print(json.dumps(read_state()))
 
 
 def main():
@@ -99,6 +144,7 @@ def main():
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--state", action="store_true")
     parser.add_argument("--relaunch", action="store_true")
+    parser.add_argument("--picker-back", action="store_true")
     parser.add_argument("--scenario", default="default",
                         choices=["default", "empty", "edited", "saved", "two-sets", "missing-set", "missing", "invalid", "denied"])
     args = parser.parse_args()
@@ -112,9 +158,19 @@ def main():
         report_state()
         return
     if args.relaunch:
-        adb("shell", "am", "force-stop", PKG)
-        adb("shell", "am", "start", "-W", "-n", f"{PKG}/{ACTIVITY}")
+        launch_editor()
         return
+    if args.picker_back:
+        # The real system picker runs outside the app's instrumentation UID.
+        # Use the emulator shell to send Back, not an app-scoped key injection.
+        wait_for_picker_focus()
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        return
+    # Reset only the disposable emulator's picker processes before every case.
+    # A failed case must not leak a system dialog or picker ANR into later tests.
+    for package in ("com.google.android.documentsui", "com.android.documentsui"):
+        adb("shell", "am", "force-stop", package)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
     if adb("shell", "pm", "clear", PKG) != "Success":
         raise RuntimeError("Could not clear preview app")
     adb("shell", "appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "deny" if args.scenario == "denied" else "allow")

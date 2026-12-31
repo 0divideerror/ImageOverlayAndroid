@@ -18,15 +18,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Validate the tested PR and merge its exact head
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          TRUSTED_POLICY_SHA: ${{ github.sha }}
         run: |
           python3 - <<'PY'
-          import json, os, re, subprocess
+          import json, os, re, subprocess, sys
+          sys.path.insert(0, "scripts")
+          from ci_changes import compare_api, required_jobs
 
           def api(path):
               return json.loads(subprocess.check_output(["gh", "api", path]))
@@ -36,10 +43,6 @@ jobs:
           run = api(f"repos/{repo}/actions/runs/{os.environ['RUN_ID']}")
           if run["conclusion"] != "success" or run["head_sha"] != head or run["event"] != "pull_request":
               raise SystemExit("Run is not a successful PR validation.")
-          jobs = api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
-          for required in ("build", "ui-test", "app-sast", "dependency-audit / npm", "dependency-audit / maven-and-python"):
-              if not any(j["name"] == required and j["conclusion"] == "success" for j in jobs):
-                  raise SystemExit(f"Missing successful check: {required}")
           # Do not trust PR-supplied workflows, artifacts, scripts, or arbitrary filenames.
           prs = api(f"repos/{repo}/commits/{head}/pulls")
           matches = [p for p in prs if p["state"] == "open" and p["head"]["sha"] == head
@@ -68,5 +71,34 @@ jobs:
           tested = [p for p in run.get("pull_requests", []) if p["number"] == pr["number"]]
           if len(tested) != 1 or tested[0]["base"]["sha"] != base or pr["base"]["sha"] != base:
               raise SystemExit("Base advanced; re-run CI before merging.")
+          if base != os.environ["TRUSTED_POLICY_SHA"]:
+              raise SystemExit("Trusted policy checkout is stale; no merge.")
+          plan = compare_api(lambda path: api(f"repos/{repo}/{path}"), base, head)
+          required = required_jobs(plan)
+          attempt = run["run_attempt"]
+          jobs = api(f"repos/{repo}/actions/runs/{run['id']}/attempts/{attempt}/jobs?per_page=100")["jobs"]
+          for name in required:
+              if not any(j["name"] == name and j["conclusion"] == "success"
+                         and j.get("run_attempt", attempt) == attempt for j in jobs):
+                  raise SystemExit(f"Missing successful check: {name}")
+          # For dependency changes that require formal verification, leave the
+          # update for the owner workflow/manual merge rather than bypass Lean.
+          if "formal" in plan:
+              formal = api(f"repos/{repo}/actions/workflows/formal.yml/runs?head_sha={head}&per_page=100")["workflow_runs"]
+              candidates = [r for r in formal if r["event"] == "pull_request"
+                            and r["head_sha"] == head and any(
+                                p["number"] == pr["number"] and p["base"]["sha"] == base
+                                and p["head"]["sha"] == head for p in r.get("pull_requests", []))]
+              if not candidates:
+                  raise SystemExit("Formal verification required; no merge.")
+              r = max(candidates, key=lambda x: (x["created_at"], x["id"]))
+              if r["status"] != "completed" or r["conclusion"] != "success":
+                  raise SystemExit("Formal verification did not succeed.")
+              formal_jobs = api(f"repos/{repo}/actions/runs/{r['id']}/attempts/{r['run_attempt']}/jobs?per_page=100")["jobs"]
+              if not any(j["name"] == "prove" and j["conclusion"] == "success" for j in formal_jobs):
+                  raise SystemExit("Formal proof job missing.")
+          fresh = api(f"repos/{repo}/pulls/{pr['number']}")
+          if fresh["head"]["sha"] != head or fresh["base"]["sha"] != base or api(f"repos/{repo}/branches/main")["commit"]["sha"] != base:
+              raise SystemExit("Base or head advanced; no merge.")
           subprocess.run(["gh", "pr", "merge", str(pr["number"]), "--squash", "--match-head-commit", head], check=True)
           PY

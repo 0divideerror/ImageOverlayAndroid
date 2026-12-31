@@ -1,5 +1,9 @@
 name: Disposable Android emulator
-description: Boot a clean API 35 emulator with a shared SDK-image cache and fail-fast diagnostics.
+description: Boot a clean API 35 emulator using SDK and clean Quick Boot caches with cold-boot fallback.
+inputs:
+  seed-snapshot:
+    description: Allow only the designated runner to warm a missing AVD cache.
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -12,17 +16,51 @@ runs:
         echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
         echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
         echo "image=$image" >> "$GITHUB_OUTPUT"
+        echo "emulator=$sdk/emulator" >> "$GITHUB_OUTPUT"
         if [[ -f "$image/system.img" && -f "$image/package.xml" ]]; then
-          echo "installed=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "installed=false" >> "$GITHUB_OUTPUT"
+          echo "image-installed=true" >> "$GITHUB_OUTPUT"
         fi
+        if [[ -x "$sdk/emulator/emulator" && -f "$sdk/emulator/package.xml" ]]; then
+          echo "emulator-installed=true" >> "$GITHUB_OUTPUT"
+        fi
+    # The SDK caches contain only public SDK packages, never the application's data.
     - name: Restore Android 35 system image
-      if: steps.sdk.outputs.installed != 'true'
+      if: steps.sdk.outputs.image-installed != 'true'
       uses: actions/cache@v4
       with:
         path: ${{ steps.sdk.outputs.image }}
         key: android-image-api35-google-apis-x86_64-v1-${{ runner.os }}-${{ runner.arch }}
+    - name: Restore Android emulator SDK
+      if: steps.sdk.outputs.emulator-installed != 'true'
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.sdk.outputs.emulator }}
+        key: android-emulator-sdk-v1-${{ runner.os }}-${{ runner.arch }}
+    - name: Prepare SDK and fingerprint snapshot compatibility
+      id: prepare
+      shell: bash
+      run: bash scripts/start_ci_emulator.sh prepare
+    # Exact match only: incompatible packages, hardware, or paths must cold boot.
+    - name: Restore clean AVD snapshot
+      id: avd
+      uses: actions/cache/restore@v4
+      continue-on-error: true
+      with:
+        path: ${{ runner.temp }}/imageoverlay-android/avd
+        key: android-clean-avd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.fingerprint }}
+    - name: Generate clean AVD snapshot before installing any app
+      id: seed
+      if: inputs.seed-snapshot == 'true' && steps.avd.outputs.cache-hit != 'true'
+      continue-on-error: true
+      shell: bash
+      run: bash scripts/start_ci_emulator.sh seed
+    - name: Save clean AVD snapshot before installing any app
+      if: steps.seed.outcome == 'success' && steps.seed.outputs.ready == 'true' && steps.avd.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      continue-on-error: true
+      with:
+        path: ${{ runner.temp }}/imageoverlay-android/avd
+        key: android-clean-avd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.fingerprint }}
     - name: Launch dedicated emulator
       shell: bash
-      run: bash scripts/start_ci_emulator.sh
+      run: bash scripts/start_ci_emulator.sh run

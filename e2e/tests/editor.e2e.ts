@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from '@e2e-dev/mobile';
 import { expect } from 'e2e';
-import { editing, relaunch, seed, state, waitState } from '../support';
+import { editing, pickerBack, relaunch, seed, state, waitState } from '../support';
 
 /** IMG-01: Cancelling the real document picker must preserve an existing selection. */
-test('IMG-01 cancelling the document picker preserves current edits', async ({ app, screen }) => {
+test('IMG-01 cancelling the document picker preserves current edits', async ({ screen }) => {
   seed('edited');
-  await app.open();
+  relaunch();
   await expect(screen.getByText('Image selected')).toBeVisible();
   const before = state();
   await screen.getByText('Change image').tap();
@@ -14,29 +14,31 @@ test('IMG-01 cancelling the document picker preserves current edits', async ({ a
   await expect(screen.getByText('Image actions', { exact: true })).toBeVisible();
   await screen.getByText('Change image', { exact: true }).tap();
   await waitState('system document picker opened', s => /documentsui/i.test(s.foreground));
-  // OS dialog navigation is deliberately deterministic, not delegated to a paid agent.
-  await app.back();
+  // Verify actual system Back navigation through the dedicated emulator shell.
+  pickerBack();
+  await waitState('editor resumed after picker cancellation', s => /MainActivity/.test(s.foreground));
   await expect(screen.getByText('Image selected')).toBeVisible();
   assert.deepEqual(editing(state()), editing(before));
 });
 
 /** IMG-01: The empty preview opens the picker; cancellation cannot create a selection. */
-test('IMG-01 empty preview opens the picker and cancellation stays empty', async ({ app, screen }) => {
+test('IMG-01 empty preview opens the picker and cancellation stays empty', async ({ screen }) => {
   seed('empty');
-  await app.open();
+  relaunch();
   await expect(screen.getByLabel('Tap to select an image')).toBeVisible();
   await screen.getByLabel('Tap to select an image').tap();
   await waitState('system document picker opened', s => /documentsui/i.test(s.foreground));
-  await app.back();
+  pickerBack();
+  await waitState('editor resumed after picker cancellation', s => /MainActivity/.test(s.foreground));
   await expect(screen.getByLabel('Tap to select an image')).toBeVisible();
   await expect(screen.getByTestId(/overlay_toggle_top$/)).toBeDisabled();
   assert.equal(state().uri, null);
 });
 
 /** EDIT-01/02/03: Zoom is transient; crop reset and page editing change only the intended settings. */
-test('EDIT-01 EDIT-02 EDIT-03 zoom preserves crop and pages and reset is non-destructive', async ({ app, screen }) => {
+test('EDIT-01 EDIT-02 EDIT-03 zoom preserves crop and pages and reset is non-destructive', async ({ screen }) => {
   seed('edited');
-  await app.open();
+  relaunch();
   await expect(screen.getByText('Image selected')).toBeVisible();
   const before = state();
   await screen.getByLabel('Zoom in').tap();
@@ -56,9 +58,9 @@ test('EDIT-01 EDIT-02 EDIT-03 zoom preserves crop and pages and reset is non-des
 });
 
 /** OVL-01/02/06: Display is explicit; restart never automatically displays the selected image. */
-test('OVL-01 OVL-02 OVL-06 display starts stops and does not restart automatically', async ({ app, screen }) => {
+test('OVL-01 OVL-02 OVL-06 display starts stops and does not restart automatically', async ({ screen }) => {
   seed();
-  await app.open();
+  relaunch();
   await expect(screen.getByText('Image selected')).toBeVisible();
   assert.equal(state().running, false);
   const toggle = screen.getByTestId(/overlay_toggle_top$/);
@@ -75,9 +77,9 @@ test('OVL-01 OVL-02 OVL-06 display starts stops and does not restart automatical
 });
 
 /** IMG-04: Clearing a selected image must leave display stopped and preserve its original and saved sets. */
-test('IMG-04 clearing a selected image preserves its original and saved set', async ({ app, screen }) => {
+test('IMG-04 clearing a selected image preserves its original and saved set', async ({ screen }) => {
   seed('saved');
-  await app.open();
+  relaunch();
   await expect(screen.getByText('Image selected')).toBeVisible();
   const before = state();
   await screen.getByLabel('Clear selection').tap();
@@ -89,7 +91,7 @@ test('IMG-04 clearing a selected image preserves its original and saved set', as
 /** OVL-01: Returning without granting Android overlay permission does not launch the service. */
 test('OVL-01 returning from overlay permission settings without granting permission keeps display stopped', async ({ app, screen }) => {
   seed('denied');
-  await app.open();
+  relaunch();
   await expect(screen.getByText('Image selected')).toBeVisible();
   await screen.getByTestId(/overlay_toggle_top$/).tap();
   await waitState('Android settings handles permission request', s => /com\.android\.settings/i.test(s.foreground));
@@ -100,26 +102,26 @@ test('OVL-01 returning from overlay permission settings without granting permiss
 });
 
 /** IMG-05 / SEC-IMG-01: Non-image input is rejected safely and never displayed. */
-test('IMG-05 SEC-IMG-01 renamed non-image data is rejected without deleting the source', async ({ app, screen }) => {
+test('IMG-05 SEC-IMG-01 renamed non-image data is rejected without deleting the source', async ({ screen }) => {
   seed('invalid');
-  await app.open();
+  relaunch();
   await expect(screen.getByText('Unsupported, invalid, or oversized image. Please select another image.')).toBeVisible();
   await expect(screen.getByTestId(/overlay_toggle_top$/)).toBeDisabled();
   await waitState('invalid data cleared safely', s => s.uri === null && !s.running && s.sourceExists);
 });
 
 /** IMG-05: A missing original clears the selected URI instead of displaying a stale image. */
-test('IMG-05 a deleted original clears the selection and leaves display stopped', async ({ app, screen }) => {
+test('IMG-05 a deleted original clears the selection and leaves display stopped', async ({ screen }) => {
   seed('missing');
-  await app.open();
+  relaunch();
   await expect(screen.getByText('Image was deleted or could not be read. Please select it again.')).toBeVisible();
   await waitState('missing original cleared safely', s => s.uri === null && !s.running && !s.sourceExists);
 });
 
 /** LOC-02: A language change is independent of the stored source and survives process restart. */
-test('LOC-02 in-app language selection persists across restart without changing the image', async ({ app, screen }) => {
+test('LOC-02 in-app language selection persists across restart without changing the image', async ({ screen }) => {
   seed();
-  await app.open();
+  relaunch();
   await expect(screen.getByText('Image selected')).toBeVisible();
   const before = state();
   await screen.getByLabel('Language / 言語: English').tap();
@@ -132,9 +134,9 @@ test('LOC-02 in-app language selection persists across restart without changing 
 });
 
 /** OVL-05: Touch-through is opt-in, preserves the 100% stored opacity, and persists across restart. */
-test('OVL-05 touch-through is opt-in and retains the default opacity across restart', async ({ app, screen }) => {
+test('OVL-05 touch-through is opt-in and retains the default opacity across restart', async ({ screen }) => {
   seed();
-  await app.open();
+  relaunch();
   await expect(screen.getByText('Image selected')).toBeVisible();
   const before = state();
   assert.equal(before.opacity, 1);
@@ -152,9 +154,9 @@ test('OVL-05 touch-through is opt-in and retains the default opacity across rest
 });
 
 /** INFO-01/02: Localized privacy information and the bundled terms are accessible without editing the selection. */
-test('INFO-01 INFO-02 about screen presents privacy and license offline in both languages', async ({ app, screen }) => {
+test('INFO-01 INFO-02 about screen presents privacy and license offline in both languages', async ({ screen }) => {
   seed();
-  await app.open();
+  relaunch();
   await expect(screen.getByText('Image selected')).toBeVisible();
   const before = state();
   // The center of the editor is a crop gesture surface, not a scrolling surface.

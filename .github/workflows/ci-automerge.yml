@@ -37,4 +37,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TRUSTED_POLICY_SHA: ${{ github.sha }}
         run: python3 scripts/ci_automerge.py
