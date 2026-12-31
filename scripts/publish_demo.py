@@ -8,7 +8,6 @@ DEMO=ROOT/"docs/demo"
 # Stable relative paths and bilingual captions can also be consumed by a future Pages site.
 MEDIA=[
     ("empty","empty-preview.png",None,None,"空の画像選択欄","Empty image selection preview"),
-    ("picker","picker.png",None,None,"Androidの画像選択画面","Android image picker"),
     ("crop","crop.png","crop.gif","demo.mp4","トリミング・表示範囲","Cropping and visible region"),
     ("pages","pagination.png","pages.gif","demo.mp4","ページ分割と重なり","Pagination and page overlap"),
     ("zoom","zoom.png","zoom.gif","demo.mp4","プレビューの拡大","Zooming the editing preview"),
@@ -62,7 +61,7 @@ def publish():
         summary+="\n\n"+("Android 15エミュレーターの実際のアプリ画面です。画像はデモ用の架空のチェックリストです。" if is_ja else
                              "Recorded from the actual Android 15 emulator app using a fictional checklist. UI labels in the recordings are Japanese.")
         replace_section(ROOT/readme,"demo",summary)
-        for section,keys in (("select",("empty","picker")),("crop",("crop","zoom")),("pages",("pages",)),("overlay",("overlay","controls","page2")),("sets",("sets","set-detail"))):
+        for section,keys in (("select",("empty",)),("crop",("crop","zoom")),("pages",("pages",)),("overlay",("overlay","controls","page2")),("sets",("sets","set-detail"))):
             parts=[]
             for key in keys:
                 row=by_key[key]; label=row[index]

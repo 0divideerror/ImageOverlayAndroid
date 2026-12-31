@@ -12,10 +12,6 @@
 **空の画像選択欄**
 
 <img src="demo/empty-preview.png" width="320" alt="空の画像選択欄">
-
-**Androidの画像選択画面**
-
-<img src="demo/picker.png" width="320" alt="Androidの画像選択画面">
 <!-- select:end -->
 
 ## 2. 表示範囲を調整する

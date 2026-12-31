@@ -12,10 +12,6 @@ Tap the empty preview to select an image. Use **Change image** to replace it.
 **Empty image selection preview**
 
 <img src="demo/empty-preview.png" width="320" alt="Empty image selection preview">
-
-**Android image picker**
-
-<img src="demo/picker.png" width="320" alt="Android image picker">
 <!-- select:end -->
 
 ## 2. Adjust the visible area

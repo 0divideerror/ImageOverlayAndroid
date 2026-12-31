@@ -1,0 +1,42 @@
+rules:
+  - id: imageoverlay-unsafe-execution
+    languages: [kotlin]
+    severity: ERROR
+    message: Runtime process execution and dynamic native libraries are outside the app's security contract.
+    pattern-either:
+      - pattern: Runtime.getRuntime().exec(...)
+      - pattern: java.lang.Runtime.getRuntime().exec(...)
+      - pattern: ProcessBuilder(...)
+      - pattern: java.lang.ProcessBuilder(...)
+      - pattern: System.loadLibrary(...)
+      - pattern: System.load(...)
+  - id: imageoverlay-mutable-pending-intent
+    languages: [kotlin]
+    severity: ERROR
+    message: Use explicit immutable PendingIntents for notification actions.
+    pattern-either:
+      - pattern: PendingIntent.FLAG_MUTABLE
+      - pattern: android.app.PendingIntent.FLAG_MUTABLE
+      - pattern: PendingIntent.FLAG_MUTABLE_UNAUDITED
+  - id: imageoverlay-world-readable-storage
+    languages: [kotlin]
+    severity: ERROR
+    message: App settings and images must remain in private storage.
+    pattern-either:
+      - pattern: Context.MODE_WORLD_READABLE
+      - pattern: Context.MODE_WORLD_WRITEABLE
+      - pattern: MODE_WORLD_READABLE
+      - pattern: MODE_WORLD_WRITEABLE
+  - id: imageoverlay-web-or-network-api
+    languages: [kotlin]
+    severity: ERROR
+    message: This version is offline; network and WebView APIs require an explicit privacy and security design change.
+    pattern-regex: '(?m)^\s*import\s+(?:java\.net\.|javax\.net\.|android\.webkit\.|okhttp3\.|retrofit2\.|io\.ktor\.client\.)'
+  - id: imageoverlay-unsafe-logging
+    languages: [kotlin]
+    severity: ERROR
+    message: Avoid dumping exceptions or stack traces which can include provider paths or user data.
+    pattern-either:
+      - pattern: Log.$METHOD($TAG, $MESSAGE, $THROWABLE)
+      - pattern: android.util.Log.$METHOD($TAG, $MESSAGE, $THROWABLE)
+      - pattern: $ERROR.printStackTrace(...)

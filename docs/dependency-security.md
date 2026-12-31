@@ -20,3 +20,5 @@ GitHubの Settings → Advanced Security（または Code security）で Depende
 既知の脆弱性情報に基づく検査であり、未知の攻撃、Android OSのネイティブライブラリ、GitHub Actionsの内部依存、Gradle配布物、ランナーOS全体の完全監査ではない。GitHub Actions自体はDependabotの更新対象にするが更新PRは手動レビューする。Dependabotが修正可能な依存関係とOSV/npmの検出結果は一致しない場合がある。脆弱性のある推移依存で自動修正できないものは個別の制約・親依存の更新が必要。
 
 初回監査ではMaven/PyPIの15パッケージ・55の異なるOSVアドバイザリIDを検出した（npmは成功）。修正版がない依存もあるため、修正PRを1件ずつ安全に採用できる差分ゲートを導入する。検出済み脆弱性は引き続き全件監査に失敗として記録される。
+
+アプリ自身のソース・APKについては別の[アプリケーション監査](application-security.md)を必須チェックに含める。

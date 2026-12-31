@@ -338,7 +338,6 @@ def capture_my_sets():
         time.sleep(.5)
     else:
         raise AssertionError("Demo image picker did not open")
-    screenshot("picker.png")
     shell("input keyevent KEYCODE_BACK")
 
 if args.demo_only:

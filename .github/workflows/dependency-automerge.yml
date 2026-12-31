@@ -34,7 +34,7 @@ jobs:
           if run["conclusion"] != "success" or run["head_sha"] != head or run["event"] != "pull_request":
               raise SystemExit("Run is not a successful PR validation.")
           jobs = api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
-          for required in ("build", "ui-test", "dependency-audit / npm", "dependency-audit / maven-and-python"):
+          for required in ("build", "ui-test", "app-sast", "dependency-audit / npm", "dependency-audit / maven-and-python"):
               if not any(j["name"] == required and j["conclusion"] == "success" for j in jobs):
                   raise SystemExit(f"Missing successful check: {required}")
           # Do not trust PR-supplied workflows, artifacts, scripts, or arbitrary filenames.

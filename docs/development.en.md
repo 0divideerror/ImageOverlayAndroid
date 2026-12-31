@@ -56,6 +56,8 @@ There are 16 API-free and 8 AI-driven scenarios. See [e2e/README.md](../e2e/READ
 
 ### Security
 
+- [Application security audit](application-security.md)
+
 - [Image input security review](security-review.md)
 - [Dependency auditing and automated updates](dependency-security.md)
 

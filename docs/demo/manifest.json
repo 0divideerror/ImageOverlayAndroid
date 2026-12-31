@@ -18,7 +18,6 @@
     "page2.png",
     "pages.gif",
     "pagination.png",
-    "picker.png",
     "zoom.gif",
     "zoom.png"
   ],
@@ -31,16 +30,6 @@
       "caption": {
         "ja": "空の画像選択欄",
         "en": "Empty image selection preview"
-      }
-    },
-    {
-      "id": "picker",
-      "screenshot": "picker.png",
-      "animation": null,
-      "video": null,
-      "caption": {
-        "ja": "Androidの画像選択画面",
-        "en": "Android image picker"
       }
     },
     {

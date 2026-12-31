@@ -163,9 +163,9 @@ class OverlayService : Service() {
         }
     }
 
-    /** Log an overlay error, report it to the user, and stop the service. */
+    /** Log only the exception type, report the error, and stop without exposing provider details. */
     private fun fail(e: Throwable) {
-        android.util.Log.e("ImageOverlay","Unable to show overlay",e)
+        android.util.Log.e("ImageOverlay","Unable to show overlay ("+e.javaClass.simpleName+")")
         Toast.makeText(this, localizedText(R.string.overlay_error), Toast.LENGTH_LONG).show()
         stopSelf()
     }

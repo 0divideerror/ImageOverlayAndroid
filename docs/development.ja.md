@@ -49,6 +49,8 @@ Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-
 
 ### Security
 
+- [アプリケーション自体の監査](application-security.md)
+
 - [画像入力のセキュリティレビュー](security-review.md)
 - [依存関係監査・自動更新](dependency-security.md)
 

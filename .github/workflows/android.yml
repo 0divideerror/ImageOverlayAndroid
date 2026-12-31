@@ -6,6 +6,7 @@ on:
     paths:
       - 'app/**'
       - 'scripts/**'
+      - 'security/**'
       - 'release-notes/**'
       - 'e2e/**'
       - '*.gradle.kts'
@@ -18,6 +19,7 @@ on:
     paths:
       - 'app/**'
       - 'scripts/**'
+      - 'security/**'
       - 'release-notes/**'
       - 'e2e/**'
       - '*.gradle.kts'
@@ -32,6 +34,60 @@ permissions:
 jobs:
   dependency-audit:
     uses: ./.github/workflows/dependency-audit.yml
+  app-sast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run isolated Semgrep CE application checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/security
+          scanner=semgrep/semgrep:1.189.0
+          docker pull "$scanner"
+          docker image inspect --format '{{json .RepoDigests}}' "$scanner" > build/security/scanner-image.json
+          scan() {
+            docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
+              --env SEMGREP_SEND_METRICS=off --env HOME=/tmp \
+              --mount "type=bind,src=$PWD/app/src/main/java,dst=/src,readonly" \
+              --mount "type=bind,src=$PWD/security,dst=/rules,readonly" \
+              --workdir /src "$scanner" semgrep scan --config /rules/app-rules.yml --metrics off \
+              --disable-version-check --no-git-ignore --strict --json --error "$1"
+          }
+          rc=0
+          scan /rules/fixtures/violations.kt > build/security/semgrep-self-test.json || rc=$?
+          test "$rc" = 1
+          python3 - <<'PYFIXTURE'
+          import json
+          result=json.load(open("build/security/semgrep-self-test.json"))
+          expected={
+              "imageoverlay-unsafe-execution", "imageoverlay-mutable-pending-intent",
+              "imageoverlay-world-readable-storage", "imageoverlay-web-or-network-api",
+              "imageoverlay-unsafe-logging",
+          }
+          found={item["check_id"].split(".")[-1] for item in result["results"]}
+          assert not result["errors"], result["errors"]
+          assert expected <= found, (expected,found)
+          PYFIXTURE
+          scan /src > build/security/semgrep.json
+          python3 - <<'PYCOVER'
+          import json
+          from pathlib import Path
+          data=json.load(open("build/security/semgrep.json"))
+          expected={str(p.relative_to("app/src/main/java")) for p in Path("app/src/main/java").rglob("*.kt")}
+          scanned={p.removeprefix("/src/").removeprefix("./").removeprefix("src/") for p in data["paths"]["scanned"]}
+          assert expected and expected <= scanned, (expected-scanned,scanned)
+          assert not data["errors"], data["errors"]
+          PYCOVER
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ImageOverlay-source-security-audit
+          path: build/security/
+          if-no-files-found: warn
   build:
     runs-on: ubuntu-latest
     steps:
@@ -66,12 +122,19 @@ jobs:
           path: ${{ runner.temp }}/release-notes/
           if-no-files-found: error
       - name: Test and build debug APK
-        run: gradle --no-daemon testDebugUnitTest jacocoDebugUnitTestReport lintDebug assembleDebug
+        run: gradle --no-daemon testDebugUnitTest jacocoDebugUnitTestReport lintDebug lintRelease assembleDebug assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: ImageOverlay-coverage
           path: app/build/reports/jacoco/jacocoDebugUnitTestReport/
           if-no-files-found: error
+      - name: Audit packaged debug and unsigned release APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          python3 scripts/audit_apk.py --variant debug --apk app/build/outputs/apk/debug/app-debug.apk --apkanalyzer "$analyzer" --license LICENSE --report build/security/debug.json
+          python3 scripts/audit_apk.py --variant release --apk app/build/outputs/apk/release/app-release-unsigned.apk --apkanalyzer "$analyzer" --license LICENSE --report build/security/release-unsigned.json
       - name: Verify debug APK signature
         run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk'
       - uses: actions/upload-artifact@v4
@@ -103,6 +166,7 @@ jobs:
         run: |
           gradle --no-daemon assembleRelease
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
+          python3 scripts/audit_apk.py --variant release --apk app/build/outputs/apk/release/app-release.apk --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" --license LICENSE --report build/security/release-signed.json
           cp app/build/outputs/apk/release/app-release.apk ImageOverlay.apk
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v')
@@ -110,6 +174,15 @@ jobs:
           name: ImageOverlay-release
           path: ImageOverlay.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ImageOverlay-apk-security-audit
+          path: |
+            build/security/
+            app/build/reports/lint-results-debug.*
+            app/build/reports/lint-results-release.*
+          if-no-files-found: warn
       - name: Cleanup signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/imageoverlay.jks"
@@ -174,7 +247,7 @@ jobs:
         if: always()
         run: adb -s emulator-5554 emu kill || true
   publish:
-    needs: [build, ui-test, dependency-audit]
+    needs: [build, ui-test, dependency-audit, app-sast]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
