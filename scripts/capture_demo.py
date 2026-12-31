@@ -39,16 +39,16 @@ def swipe(x, y, x2, y2):
     """Swipe between screen coordinates at a fixed duration."""
     shell(f"input swipe {round(x)} {round(y)} {round(x2)} {round(y2)} 850")
 
-def bounds(attr, value, prefix=False, clickable=False):
+def bounds(attr, value, prefix=False, clickable=False, enabled=False, focused=False):
     """Poll the accessibility hierarchy for the matching attribute and return its screen bounds."""
     for _ in range(6):
         shell("uiautomator dump /sdcard/window.xml")
         root = ET.fromstring(shell("cat /sdcard/window.xml"))
         for node in root.iter("node"):
-            if (node.get(attr,"").startswith(value) if prefix else node.get(attr)==value) and (not clickable or node.get("clickable")=="true"):
+            if (node.get(attr,"").startswith(value) if prefix else node.get(attr)==value) and (not clickable or node.get("clickable")=="true") and (not enabled or node.get("enabled")=="true") and (not focused or node.get("focused")=="true"):
                 return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
         time.sleep(1)
-    raise RuntimeError(f"UI element not found: {value}")
+    raise RuntimeError(f"UI element not found: {value}; visible UI: " + str([(n.get("text"), n.get("content-desc"), n.get("enabled")) for n in root.iter("node") if n.get("text") or n.get("content-desc")]))
 
 def toggle_bounds(name, text, enabled=True):
     """Wait for the named overlay toggle to have the expected text and enabled state."""
@@ -614,11 +614,18 @@ tap_bounds(bounds("content-desc","ページ数を増やす"))
 wait_prefs("joined two page layout",lambda p: p.get("collection","").split(";")[0].split("|")[4]=="0.5")
 shell("input keyevent KEYCODE_BACK")
 press("マイセット")
-press("現在の設定を保存")
+tap_bounds(bounds("text","現在の設定を保存",enabled=True))
+# Wait for the actual input field to receive focus before sending ADB text.
+bounds("class","android.widget.EditText",focused=True)
 shell("input text MultiSet")
-press("保存")
+bounds("text","MultiSet",focused=True)
+tap_bounds(bounds("text","保存",clickable=True,enabled=True))
+# The write is asynchronous; assert the exact named record and payload first.
+encoded_name=base64.urlsafe_b64encode(b"MultiSet").decode().rstrip("=")
+saved=wait_prefs("saved set v3",lambda p: any(line.startswith("v3|"+encoded_name+"|") for line in (p.get("savedSets") or "").splitlines()))
+record=next(line.split("|") for line in saved["savedSets"].splitlines() if line.startswith("v3|"+encoded_name+"|"))
+assert base64.urlsafe_b64decode(record[2]+"="*(-len(record[2])%4)).decode()==saved["collection"]
 bounds("content-desc","MultiSet のプレビュー",prefix=True)
-saved=wait_prefs("saved set v3",lambda p: (p.get("savedSets") or "").startswith("v3|"))
 tap_bounds(bounds("content-desc","戻る"))
 tap_bounds(bounds("content-desc","画像の選択を解除"))
 assert_no_selection()
