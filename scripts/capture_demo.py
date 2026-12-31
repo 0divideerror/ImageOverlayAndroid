@@ -6,6 +6,7 @@ import contextlib
 import io
 import pathlib
 import re
+import shlex
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -100,6 +101,20 @@ def press(text):
     """Locate and tap a control by its visible text."""
     l, t, r, b = bounds("text", text)
     tap((l+r)/2, (t+b)/2)
+
+def enter_text(value, previous=None):
+    """Wait for the focused editor, replace known text if needed, and verify actual input."""
+    bounds("class", "android.widget.EditText", focused=True)
+    if previous is not None:
+        bounds("text", previous, focused=True)
+        shell("input keyevent KEYCODE_MOVE_END")
+        if previous:
+            shell("input keyevent " + " ".join(["KEYCODE_DEL"] * len(previous)))
+        # The clearing operation must finish before sending replacement characters.
+        bounds("class", "android.widget.EditText", focused=True)
+    shell("input text " + shlex.quote(value.replace(" ", "%s")))
+    bounds("text", value, focused=True)
+
 
 def pref_values():
     """Read persisted debug-app overlay settings from the emulator."""
@@ -331,7 +346,7 @@ def capture_my_sets():
     with recording("my-sets.mp4") as elapsed:
         press("マイセット")
         press("現在の設定を保存")
-        shell("input text Reference%sCard")
+        enter_text("Reference Card")
         tap_bounds(bounds("text","保存",clickable=True))
         wait_prefs("demo set saved",lambda p: saved_cuts(p,"Reference Card")==expected["pageCuts"])
         bounds("content-desc","Reference Card のプレビュー",prefix=True)
@@ -549,10 +564,10 @@ saved_page_settings=pref_values()
 assert int(saved_page_settings.get("pageOverlap",0))>0
 press("マイセット")
 press("現在の設定を保存")
-shell("input text DemoSet")
-press("保存")
+enter_text("DemoSet")
+tap_bounds(bounds("text","保存",clickable=True,enabled=True))
+wait_prefs("DemoSet saved with expected pages",lambda p: saved_cuts(p,"DemoSet")==saved_page_settings["pageCuts"])
 bounds("content-desc","DemoSet のプレビュー",prefix=True)
-assert "savedSets" in pref_values()
 tap_bounds(bounds("content-desc","戻る"))
 tap_bounds(bounds("content-desc","画像の選択を解除"))
 assert_no_selection()
@@ -573,19 +588,15 @@ tap_bounds(bounds("content-desc","DemoSet を更新"))
 tap_bounds(bounds("text","更新",clickable=True))
 wait_prefs("updated set contains new page layout",lambda p: p.get("savedSets")!=before_update and saved_cuts(p,"DemoSet")==updated["pageCuts"])
 tap_bounds(bounds("content-desc","DemoSet の名前変更"))
-shell("input keyevent KEYCODE_MOVE_END")
-for _ in range(len("DemoSet")):
-    shell("input keyevent KEYCODE_DEL")
-shell("input text DemoRenamed")
-press("保存")
+enter_text("DemoRenamed", previous="DemoSet")
+tap_bounds(bounds("text","保存",clickable=True,enabled=True))
+wait_prefs("renamed set persisted",lambda p: saved_cuts(p,"DemoRenamed")==updated["pageCuts"] and saved_cuts(p,"DemoSet") is None)
 bounds("content-desc","DemoRenamed のプレビュー",prefix=True)
 # Search by name, including a no-results state.
 tap_bounds(bounds("text","マイセットを検索"))
-shell("input text ZZZ")
+enter_text("ZZZ")
 bounds("text","該当するマイセットはありません。")
-for _ in range(3):
-    shell("input keyevent KEYCODE_DEL")
-shell("input text DemoRenamed")
+enter_text("DemoRenamed", previous="ZZZ")
 bounds("content-desc","DemoRenamed のプレビュー",prefix=True)
 shell("input keyevent KEYCODE_BACK")
 tap_bounds(bounds("content-desc","戻る"))
@@ -645,9 +656,7 @@ shell("input keyevent KEYCODE_BACK")
 press("マイセット")
 tap_bounds(bounds("text","現在の設定を保存",enabled=True))
 # Wait for the actual input field to receive focus before sending ADB text.
-bounds("class","android.widget.EditText",focused=True)
-shell("input text MultiSet")
-bounds("text","MultiSet",focused=True)
+enter_text("MultiSet")
 tap_bounds(bounds("text","保存",clickable=True,enabled=True))
 # The write is asynchronous; assert the exact named record and payload first.
 encoded_name=base64.urlsafe_b64encode(b"MultiSet").decode().rstrip("=")
