@@ -24,6 +24,10 @@ class MainActivity : Activity() {
     private lateinit var resetCrop: ImageButton
     private lateinit var selectionActions: LinearLayout
     private lateinit var changeImage: Button
+    private lateinit var previewNavigation: LinearLayout
+    private lateinit var previousImage: Button
+    private lateinit var nextImage: Button
+    private lateinit var previewImageNumber: TextView
     private var collectionJob: java.util.concurrent.Future<*>?=null
     private var collectionTicket=0
     private var pendingGrants=emptySet<String>()
@@ -111,6 +115,14 @@ class MainActivity : Activity() {
             onZoomChanged={ zoom -> previewZoom=zoom; updateZoomControls() }
         }
         body.addView(preview,spacing(-1,dp(320),14))
+        previewNavigation=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        previousImage=button("‹",false) { changePreviewImage(-1) }.apply { contentDescription=getString(R.string.previous_image) }
+        nextImage=button("›",false) { changePreviewImage(1) }.apply { contentDescription=getString(R.string.next_image) }
+        previewImageNumber=label("",14,true).apply { gravity=Gravity.CENTER }
+        previewNavigation.addView(previousImage,LinearLayout.LayoutParams(dp(48),dp(48)))
+        previewNavigation.addView(previewImageNumber,LinearLayout.LayoutParams(0,dp(48),1f))
+        previewNavigation.addView(nextImage,LinearLayout.LayoutParams(dp(48),dp(48)))
+        body.addView(previewNavigation,spacing(-1,dp(48),6))
         selectionActions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         changeImage=button(getString(R.string.change_image),false) { selectionMenu() }
         selectionActions.addView(changeImage,LinearLayout.LayoutParams(0,dp(48),1f))
@@ -408,9 +420,16 @@ class MainActivity : Activity() {
         val applied=if(old!=null && next.uris==old.uris && next.editor.uri==old.editor.uri)
             state.updateCollection(next) else state.replaceCollection(next)
         if(!applied) { setStatus(R.string.set_write_error); return false }
-        if(bitmapSelection!=state.selection) { discardPreview(); loadPreview() }
+        if(bitmapSelection!=state.selection) { setStatus(R.string.loading_collection); discardPreview(); loadPreview() }
         else { updatePreview(); refreshOverlay() }
         return true
+    }
+
+    /** Switch the preview's editor source without changing the overlay's displayed page. */
+    private fun changePreviewImage(delta: Int) {
+        val current=state.multiCollection ?: return
+        val target=current.editIndex+delta
+        if(target in current.images.indices) applyCollectionEdit(current.edit(target))
     }
 
     /** List selected images in display order, with independent editing, movement, deletion and presentation controls. */
@@ -687,7 +706,16 @@ class MainActivity : Activity() {
         pageMinus.alpha=if(pageMinus.isEnabled) 1f else .45f
         pagePlus.alpha=if(pagePlus.isEnabled) 1f else .45f
         selectionActions.visibility=if(state.uri!=null) View.VISIBLE else View.GONE
-        changeImage.text=state.multiCollection?.let { getString(R.string.manage_images_count,it.editIndex+1,it.images.size) }
+        val collection=state.multiCollection
+        previewNavigation.visibility=if((collection?.images?.size ?: 0)>1) View.VISIBLE else View.GONE
+        if(collection!=null) {
+            previewImageNumber.text=getString(R.string.preview_image_number,collection.editIndex+1,collection.images.size)
+            previousImage.isEnabled=collection.editIndex>0
+            nextImage.isEnabled=collection.editIndex<collection.images.lastIndex
+            previousImage.alpha=if(previousImage.isEnabled) 1f else .45f
+            nextImage.alpha=if(nextImage.isEnabled) 1f else .45f
+        }
+        changeImage.text=collection?.let { getString(R.string.manage_images_count,it.editIndex+1,it.images.size) }
             ?: getString(R.string.change_image)
         clearImage.isEnabled=state.uri!=null
         clearImage.alpha=if(clearImage.isEnabled) 1f else .45f

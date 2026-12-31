@@ -116,6 +116,9 @@
     <string name="about_license_unavailable">ライセンスを読み込めませんでした。配布元の LICENSE を確認してください。</string>
     <string name="image_actions">画像の操作</string>
     <string name="manage_images">画像の管理</string>
+    <string name="previous_image">前の画像</string>
+    <string name="next_image">次の画像</string>
+    <string name="preview_image_number">編集中の画像 %1$d / %2$d</string>
     <string name="add_images">画像を追加</string>
     <string name="manage_images_count">画像の管理 (%1$d/%2$d)</string>
     <string name="collection_limit">選択できる画像は最大16枚です。</string>
