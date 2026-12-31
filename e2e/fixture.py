@@ -44,6 +44,25 @@ def launch_editor():
         raise RuntimeError(f"Editor not foreground after launch: {foreground}")
 
 
+def wait_for_picker_focus(timeout=30):
+    """A resumed Activity is not necessarily ready to receive input (cold-start ANR)."""
+    deadline = time.monotonic() + timeout
+    focus = ""
+    foreground = ""
+    while time.monotonic() < deadline:
+        foreground = foreground_activity()
+        if "documentsui" not in foreground.lower() or "PickActivity" not in foreground:
+            raise RuntimeError(f"Document picker is not the foreground activity: {foreground}")
+        focus = next((line.strip() for line in adb("shell", "dumpsys", "window", "windows").splitlines()
+                      if "mCurrentFocus=" in line), "")
+        # Require a real focused picker window, not an activity record or a splash/ANR dialog.
+        if re.search(r"\b(?:com\.google\.android\.documentsui|com\.android\.documentsui)/"
+                     r"[^\s}]*PickActivity\b", focus):
+            return
+        time.sleep(0.25)
+    raise RuntimeError(f"Document picker did not receive window focus: {foreground}; {focus}")
+
+
 def chunk(tag, data):
     """Encode a PNG chunk with its length, type, data, and CRC."""
     return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
@@ -139,10 +158,7 @@ def main():
     if args.picker_back:
         # The real system picker runs outside the app's instrumentation UID.
         # Use the emulator shell to send Back, not an app-scoped key injection.
-        foreground = adb("shell", "dumpsys", "activity", "activities")
-        if not any("documentsui" in line.lower() for line in foreground.splitlines()
-                   if "topResumedActivity" in line or "mResumedActivity" in line):
-            raise RuntimeError("Document picker is not the foreground activity")
+        wait_for_picker_focus()
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         return
     # Reset only the disposable emulator's picker processes before every case.
