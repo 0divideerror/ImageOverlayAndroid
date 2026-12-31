@@ -214,17 +214,23 @@ marks={}
 try:
     time.sleep(1.5)
     marks["crop_start"]=time.monotonic()-started
-    swipe(center_x, image_top, center_x, image_top + 260*scale)
-    time.sleep(1)
-    assert float(pref_values().get("top", 0)) > .10, "Crop did not change"
+    # Read the live rectangle immediately before the gesture (configuration
+    # updates on slow CI emulators can lag behind the first hierarchy dump).
+    l,t,r,b=bounds("content-desc","画像のトリミングプレビュー")
+    scale=min((r-l-2*pad)/900,(b-t-2*pad)/2000)
+    image_top=(t+b-2000*scale)/2
+    center_x=(l+r)/2
+    swipe(center_x,image_top,center_x,image_top+260*scale)
+    cropped=wait_prefs("Crop did not change",lambda p: float(p.get("top",0))>.10)
+    # Use persisted crop, not an assumed exact number of gesture pixels.
     marks["pages_start"]=time.monotonic()-started
     for _ in range(2):
         tap((plus[0]+plus[2])/2,(plus[1]+plus[3])/2)
         time.sleep(.4)
     assert len(pref_values()["pageCuts"].split(","))==2, "Page split did not persist"
     # Adjust the first divider slightly: custom page boundaries must persist.
-    cropped_top=image_top+260*scale
-    actual_height=1740*scale
+    cropped_top=image_top+2000*scale*float(cropped["top"])
+    actual_height=2000*scale*(1-float(cropped["top"]))
     cut_y=cropped_top+actual_height/3
     swipe(center_x,cut_y,center_x,cut_y-18)
     time.sleep(.5)
@@ -433,7 +439,12 @@ for _ in range(20):
     activities=shell("dumpsys activity activities").decode()
     resumed=[line for line in activities.splitlines() if "ResumedActivity" in line or "mResumedActivity" in line]
     if any("documentsui" in line.lower() for line in resumed):
-        break
+        # Wait for a real interactive hierarchy; a resumed Activity alone can
+        # still be blocked on provider initialization.
+        shell("uiautomator dump /sdcard/picker.xml")
+        picker=ET.fromstring(shell("cat /sdcard/picker.xml"))
+        if any("documentsui" in n.get("package","").lower() and n.get("enabled")=="true" and n.get("clickable")=="true" for n in picker.iter("node")):
+            break
     time.sleep(.5)
 else:
     raise AssertionError("Empty preview did not open the document picker")
