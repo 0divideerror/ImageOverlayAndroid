@@ -24,3 +24,13 @@ GitHubの Settings → Advanced Security（または Code security）で Depende
 AGP/Kotlin の更新後も残ったビルド時依存については、ルートの `build.gradle.kts` のビルドスクリプト classpath のみで修正版を指定する。Guava（GHSA-xxph-c9ww-hj94）、Commons Lang（GHSA-j288-q9x7-2f5v）、JOSE4j（GHSA-3677-xxcr-wjqv）、JDOM（GHSA-2363-cqg2-863c）、Bouncy Castle 各モジュールを対象とし、アプリの実行時依存は追加しない。CI の実依存解決・OSV監査とAPKビルド・署名検証を必須とし、親プラグイン側で修正版が採用されたら一時的な指定を削除する。
 
 アプリ自身のソース・APKについては別の[アプリケーション監査](application-security.md)を必須チェックに含める。
+
+
+## オーナー承認済みPRの自動マージ
+
+`Merge approved PRs after CI` は、リポジトリのオーナー自身が作成し、同一リポジトリのブランチから main を対象とする非ドラフトPRのうち、`automerge` ラベルを付けたものだけを処理する。`automerge-after-10` のようなラベルで先行PRのマージを要求できる。ラベルを外すと対象外となる。
+
+- Android CI のビルド・UI回帰・アプリSAST・Maven/Python監査・npm監査、Lean 4 の prove が、現在のヘッドの最新実行・試行ですべて成功した場合だけ squash merge する。失敗・スキップ・未実行・古いベースの結果は通過とみなさない。
+- main が進んだ場合、競合がなければヘッドを更新し、必要なCIを明示的に起動する。GITHUB_TOKENによるブランチ更新では通常のイベント起動が抑制されるため、workflow_dispatchを利用する。CIが失敗した場合は修正PRの更新を待つ。
+- 権限のあるワークフローは main の信頼済みコードのみを使用する。PRのコード・成果物は実行しない。Dependabotの自動マージと同じ排他グループを使用する。マージ直前にmainとヘッドを再取得し、GitHub APIにヘッドSHAを渡す。
+- この仕組みはGitHubのブランチ保護そのものではない。外部の手動マージや直接pushとの完全な競合防止には、GitHub側の厳格な必須チェックとブランチ保護が別途必要。自動マージでリリースタグは作らない。

@@ -15,12 +15,18 @@ Android用のシンプルな画像オーバーレイアプリです。攻略メ�
 
 <!-- demo:start -->
 <p align="center">
-  <img src="docs/demo/trailer.gif" width="360" alt="メモを見ながらブラウジング">
+  <img src="docs/demo/crop.png" width="230" alt="トリミング・表示範囲">
+  <img src="docs/demo/overlay.png" width="230" alt="他のアプリの上に表示">
+  <img src="docs/demo/my-sets.png" width="230" alt="マイセットの保存・復元">
 </p>
 
-[トレーラー（MP4）](docs/demo/trailer.mp4) · [詳しい操作方法・スクリーンショット](docs/usage.ja.md)
+<p align="center">
+  <img src="docs/demo/demo.gif" width="320" alt="操作デモ">
+</p>
 
-実際のAndroidエミュレーターで撮影。参考メモと閲覧ページは架空のデモ用素材です。
+[操作動画（MP4）](docs/demo/demo.mp4) · [マイセット動画](docs/demo/my-sets.mp4) · [操作別のデモ](docs/usage.ja.md)
+
+Android 15エミュレーターの実際のアプリ画面です。画像はデモ用の架空のチェックリストです。
 <!-- demo:end -->
 
 ## できること
