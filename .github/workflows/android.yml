@@ -236,6 +236,11 @@ jobs:
         if: ${{ !cancelled() && steps.npm.outcome == 'success' }}
         working-directory: e2e
         run: |
+          # Reset only system-picker processes on the disposable CI emulator.
+          # A failed ADB test must not leave a Files ANR covering all E2E cases.
+          adb shell am force-stop com.google.android.documentsui
+          adb shell am force-stop com.android.documentsui
+          adb shell input keyevent KEYCODE_HOME
           adb shell wm size 1080x2400
           adb shell wm density 320
           npm test
