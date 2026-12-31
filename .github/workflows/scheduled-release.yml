@@ -1,0 +1,145 @@
+name: Scheduled release
+on:
+  schedule:
+    # Daily eligibility/retry check at 21:17 JST; release preparation is weekly.
+    - cron: '17 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: scheduled-android-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.candidate.outputs.tag }}
+      sha: ${{ steps.candidate.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate prepared release on main
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # No release unless a version preparation PR has been merged.
+          marker=release-notes/next-release.json
+          if [[ ! -f "$marker" ]]; then
+            echo "No prepared release."
+            exit 0
+          fi
+          # Release the exact main snapshot that introduced the reviewed notes,
+          # not unrelated changes merged after preparation.
+          sha=$(git log -1 --first-parent --format=%H -- "$marker")
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$sha" HEAD
+          git checkout --detach "$sha"
+          mapfile -t version < <(python3 - <<'PY'
+          import json, sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          from generate_release_notes import app_version, load_notes
+          version, code = app_version(Path("app/build.gradle.kts"))
+          marker = json.loads(Path("release-notes/next-release.json").read_text(encoding="utf-8"))
+          if marker != {"versionName": version, "versionCode": code}:
+              raise ValueError("Prepared release does not match the application")
+          load_notes(Path("release-notes") / (version + ".json"), version, code)
+          print(version)
+          print(code)
+          PY
+          )
+          [[ "${#version[@]}" == 2 ]]
+          tag="v${version[0]}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "${version[1]}" =~ ^[1-9][0-9]*$ ]]
+          # Fail closed if GitHub API is unavailable. Never recreate releases.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          latest=$(python3 - "$RUNNER_TEMP/releases.json" "$tag" <<'PY'
+          import json, re, sys
+          data = open(sys.argv[1], encoding="utf-8").read()
+          decoder = json.JSONDecoder()
+          releases = []
+          while data.strip():
+              page, end = decoder.raw_decode(data.lstrip())
+              releases.extend(page)
+              data = data.lstrip()[end:]
+          target = sys.argv[2]
+          if any(x["tag_name"] == target and not x["draft"] and not x["prerelease"] for x in releases):
+              print("already-published")
+          elif any(x["tag_name"] == target for x in releases):
+              raise ValueError("Tag already has a draft or prerelease; refusing to overwrite")
+          else:
+              versions = [x["tag_name"] for x in releases
+                          if not x["draft"] and not x["prerelease"] and re.fullmatch(r"v\d+\.\d+\.\d+", x["tag_name"])]
+              key = lambda v: tuple(map(int, v[1:].split(".")))
+              latest = max(versions, key=key, default="")
+              if latest and key(latest) >= key(target):
+                  raise ValueError("Release version is not newer")
+              print(latest)
+          PY
+          )
+          if [[ "$latest" == already-published ]]; then
+            echo "Release $tag is already published."
+            exit 0
+          fi
+          if [[ -n "$latest" ]]; then
+            mkdir -p "$RUNNER_TEMP/previous-release"
+            gh release download "$latest" --pattern latest.json --dir "$RUNNER_TEMP/previous-release"
+            python3 - "$RUNNER_TEMP/previous-release/latest.json" "${version[1]}" <<'PY'
+          import json, sys
+          old = json.load(open(sys.argv[1], encoding="utf-8"))["versionCode"]
+          if type(old) is not int or old >= int(sys.argv[2]):
+              raise ValueError("versionCode must increase")
+          PY
+          fi
+          python3 scripts/generate_release_notes.py --tag "$tag" --out "$RUNNER_TEMP/release-notes"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Check all model theorems at the candidate commit
+        if: steps.candidate.outputs.tag != ''
+        uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: formal
+
+  dispatch:
+    needs: prepare
+    if: needs.prepare.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Create immutable tag and dispatch existing signed release CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          # Matching refs returns an empty array if absent (rather than hiding API errors).
+          ref=$(gh api "$repo/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")
+          if [[ -z "$ref" ]]; then
+            gh api --method POST "$repo/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" --silent
+          elif [[ "$ref" != "$SHA" ]]; then
+            echo "Existing tag is not the prepared commit; refusing to move it." >&2
+            exit 1
+          fi
+          active=$(gh api "$repo/actions/workflows/android.yml/runs?head_sha=$SHA&branch=$TAG&per_page=100" --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          if [[ "$active" != 0 ]]; then
+            echo "Release CI already active."
+            exit 0
+          fi
+          # Tag pushes by GITHUB_TOKEN do not trigger a new workflow; dispatch explicitly.
+          gh workflow run android.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
