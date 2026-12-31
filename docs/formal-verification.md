@@ -11,7 +11,6 @@
 | INV-SET-01 | failed_save_unchanged, failed_delete_unchanged, failed_rename_unchanged | 保存成否をfalseと与えた場合は論理状態を変更せず解放要求しない |
 | INV-SET-02（一部） | unreadable_restore_unchanged, stale_restore_unchanged | 読み取り不可／現在性検証失敗の復元は元状態を維持する |
 | INV-SET-03（一部） | rename_preserves_uris | 名前変更前後のURI列は一致する |
-
 | INV-OVL-01, OVL-01/02 | OverlayLifecycle.reachable_valid, no_selection_cannot_start, waiting_permission_cannot_render, unselected_toggle_disabled, requested_toggle_can_stop | 任意の有限イベント列で、現在の描画結果の受理条件を満たす。表示要求に応じてトグルを制御する |
 | INV-OVL-02, OVL-06 | stale_preview_ignored, stale_render_ignored, new_selection_invalidates_preview, new_selection_invalidates_render, stopped_render_ignored, stopped_permission_cannot_restart, stopped_preview_cannot_restart, no_auto_show_after_reboot | 古い結果を無視し、停止後の遅延完了や再起動だけで再開しない |
 | IMG-05 | preview_missing_clears, render_missing_clears, preview_memory_error_preserves_selection, render_memory_error_preserves_selection | 読み取り不能なら解除し、メモリ不足では選択を保持する |
@@ -30,7 +29,6 @@
 | save / delete / rename | OverlayState.saveSet / updateSet / deleteSet / renameSet |
 | restore | MainActivity.loadNamedSet / completeSavedSetLoad + OverlayState.restoreSet |
 | Transition.release | Androidに対する永続読み取り権限の解放要求（OSで成功するかどうかとは別） |
-
 | OverlayLifecycle.requested / phase | MainActivity.pendingShow / startRequested / OverlayService.running とプレビュー状態から抽象化 |
 | OverlayLifecycle.previewTicket / renderTicket | MainActivity.generation / OverlayService.generation、選択・ページ要求スナップショット |
 | OverlayLifecycle.renderResult | OverlayService.loadCurrentPage の結果受理、applySettings |
