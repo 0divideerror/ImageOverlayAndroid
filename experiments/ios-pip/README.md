@@ -33,3 +33,12 @@ Alternatively the GitHub Actions workflow **iOS Picture in Picture experiment** 
 Public API references: [AVPictureInPictureController](https://developer.apple.com/documentation/avkit/avpictureinpicturecontroller), [ContentSource](https://developer.apple.com/documentation/avkit/avpictureinpicturecontroller/contentsource-swift.class), [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/).
 
 Decision gate: merge nothing into main automatically. Proceed with a separate iOS implementation only if actual cross-app reference viewing is useful, the system controls suffice, and the distribution constraints are acceptable.
+
+
+## Real-device package (AWS Device Farm)
+
+The experiment workflow also produces `ios-pip-device-ipa`, an arm64 iPhoneOS build with an ad-hoc signature. This is a test artifact, not an installable App Store release. Device Farm normally re-signs iOS applications using its own signing infrastructure; actual upload, re-signing and installation must still be verified. Do not disable Device Farm re-signing.
+
+In a public iPhone remote-access session, install the IPA, launch PiPProbe, wait for playback, tap Start Picture in Picture, switch to Settings, and inspect whether the reference remains visible. End the session immediately afterwards; Device Farm usage may be billed. Record the actual result separately from the simulator result. No signing key or user image is embedded.
+
+References: [Device Farm app re-signing](https://docs.aws.amazon.com/devicefarm/latest/developerguide/apps.html), [remote access app installation](https://docs.aws.amazon.com/devicefarm/latest/developerguide/how-to-use-session.html).

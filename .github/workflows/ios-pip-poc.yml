@@ -17,6 +17,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Build arm64 real-device IPA for Device Farm re-signing
+        run: bash experiments/ios-pip/build-device.sh "$RUNNER_TEMP/PiPProbe.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-pip-device-ipa
+          path: ${{ runner.temp }}/PiPProbe.ipa
+          if-no-files-found: error
       - name: Build simulator app (no Apple signing account)
         run: bash experiments/ios-pip/build-simulator.sh "$RUNNER_TEMP/PiPProbe.app"
       - name: Record PiP capability and cross-app appearance
