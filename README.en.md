@@ -15,18 +15,12 @@ A simple native Android image overlay app. Keep walkthroughs, instructions, chec
 
 <!-- demo:start -->
 <p align="center">
-  <img src="docs/demo/crop.png" width="230" alt="Cropping and visible region">
-  <img src="docs/demo/overlay.png" width="230" alt="Displaying over another app">
-  <img src="docs/demo/my-sets.png" width="230" alt="Saving and restoring My Sets">
+  <img src="docs/demo/trailer.gif" width="360" alt="Browse with a reference image in view">
 </p>
 
-<p align="center">
-  <img src="docs/demo/demo.gif" width="320" alt="App demonstration">
-</p>
+[Watch trailer (MP4)](docs/demo/trailer.mp4) · [Detailed guide and screenshots](docs/usage.en.md)
 
-[Screen recording (MP4)](docs/demo/demo.mp4) · [My Sets recording](docs/demo/my-sets.mp4) · [Step-by-step demos](docs/usage.en.md)
-
-Recorded from the actual Android 15 emulator app using a fictional checklist. UI labels in the recordings are Japanese.
+Recorded on a real Android emulator. The reference note and offline web page use fictional demo content.
 <!-- demo:end -->
 
 ## Features

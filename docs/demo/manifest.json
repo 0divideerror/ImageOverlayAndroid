@@ -18,9 +18,16 @@
     "page2.png",
     "pages.gif",
     "pagination.png",
+    "trailer.gif",
+    "trailer.mp4",
     "zoom.gif",
     "zoom.png"
   ],
+  "trailer": {
+    "animation": "trailer.gif",
+    "video": "trailer.mp4",
+    "source": "Actual ImageOverlay overlay above a separate offline WebView with original demo article"
+  },
   "media": [
     {
       "id": "empty",
