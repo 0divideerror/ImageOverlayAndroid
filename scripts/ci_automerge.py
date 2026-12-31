@@ -6,7 +6,7 @@ import subprocess
 import time
 
 CHECKS = {
-    "android.yml": {"build", "ui-test", "app-sast", "dependency-audit / npm",
+    "android.yml": {"build", "adb-regression", "locator-e2e", "ui-test", "app-sast", "dependency-audit / npm",
                     "dependency-audit / maven-and-python"},
     "formal.yml": {"prove"},
 }

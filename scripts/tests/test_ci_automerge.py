@@ -66,6 +66,7 @@ class MergePolicyTests(unittest.TestCase):
     def test_every_required_job_must_pass_latest_attempt(self):
         """Skipped, failed, absent or earlier-attempt jobs cannot satisfy the gate."""
         required = CHECKS["android.yml"]
+        self.assertTrue({"adb-regression", "locator-e2e", "ui-test"} <= required)
         jobs = [{"name": name, "conclusion": "success", "run_attempt": 2} for name in required]
         self.assertTrue(successful(run(), jobs, required))
         self.assertFalse(successful(run(), jobs[:-1], required))
