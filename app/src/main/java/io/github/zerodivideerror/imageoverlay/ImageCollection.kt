@@ -32,11 +32,12 @@ internal data class ImageCollection private constructor(
         create(images.mapIndexed { i,image -> if(i==editIndex) image.copy(crop=crop,pages=pages) else image },
             editIndex,mode,joinedPages,pageIndex)
 
-    /** Append new, distinct sources; existing edits and original order are preserved. */
+    /** Append distinct sources and edit the first newly added image, preserving existing edits and the overlay page. */
     fun append(uris: List<String>): ImageCollection? {
         val additions=uris.distinct().filterNot { it in this.uris }
         if(images.size+additions.size>MAX_IMAGES || additions.any { !validUri(it) }) return null
-        return create(images+additions.map { CollectionImage(it) },editIndex,mode,joinedPages,pageIndex)
+        if(additions.isEmpty()) return this
+        return create(images+additions.map { CollectionImage(it) },images.size,mode,joinedPages,pageIndex)
     }
 
     /** Move one image, retaining the editor and resetting the display to the start. */

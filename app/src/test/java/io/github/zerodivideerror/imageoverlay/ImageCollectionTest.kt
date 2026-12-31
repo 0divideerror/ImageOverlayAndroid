@@ -53,6 +53,20 @@ class ImageCollectionTest {
         assertThrows(IllegalArgumentException::class.java) { ImageCollection.single(a,Crop(Float.NaN)) }
     }
 
+    /** Adding sources selects the first newly added editor while keeping the existing overlay page and edits. */
+    @Test fun `append focuses new image without changing existing crops or overlay page`() {
+        val original=ImageCollection.single(a,Crop(.2f),PageLayout.even(3).withIndex(2))
+        val appended=original.append(listOf(a,b,c,b))!!
+        assertEquals(b,appended.editor.uri)
+        assertEquals(2,appended.pageIndex)
+        assertEquals(original.editor,appended.images.first())
+        assertEquals(CollectionImage(b),appended.editor)
+        assertEquals(c,appended.edit(2).editor.uri)
+        assertEquals(2,appended.edit(2).pageIndex)
+        assertEquals(appended,appended.append(listOf(a,b)))
+        assertEquals(appended,appended.append(emptyList()))
+    }
+
     /** Both presentation modes retain the other mode's crop and pagination. */
     @Test fun `switching presentation mode preserves independent layouts`() {
         val original=ImageCollection.single(a,pages=PageLayout.even(4).withIndex(3))
