@@ -32,7 +32,8 @@ flowchart TD
 | OverlayService | オーバーレイウィンドウとジェスチャー、現在ページ、起動・停止・通知 |
 | OverlayState | 選択、共通設定、保存セットの永続化、URI参照確認と解放要求 |
 | Crop / PageLayout / PreviewTransform | Android UIに依存しない座標計算・制約 |
-| PageDecoder / loadImage | 画像のアクセス確認、縮小／領域デコード、回転情報考慮 |
+| ImageSource / ImageInputPolicy | URI制限、実バイト検査、サイズ制限、一時スナップショット、デコード直列化 |
+| PageDecoder / loadImage | 縮小／領域デコード、回転情報考慮 |
 | SavedSetCodec / AppLanguage | 永続フォーマットと互換性、言語解決 |
 
 技術: Kotlin、Android SDK、ネイティブView、Foreground Service (specialUse)、WindowManager TYPE_APPLICATION_OVERLAY。DBやバックエンドなし。小規模単体アプリとして UI と純粋な計算・保存・デコードを分離し、汎用レイヤーの増設は行わない。
@@ -43,7 +44,7 @@ flowchart TD
 
 | キー | 型・初期値 | 意味・変更時の扱い |
 |---|---|---|
-| uri | String? / null | SAFで得た元画像URI。ファイル内容はコピーしない |
+| uri | String? / null | SAFで得た元画像URI。ファイル内容を永続保存しない |
 | revision | Long / 0 | 新しい選択・復元ごとに増やす。解除時もカウンターは維持 |
 | left, top, right, bottom | Float / 0 | 元画像端から除外する割合、各軸の合計は0.9以下に正規化 |
 | pageCuts | String / 空 | クロップ内の正規化境界をカンマ区切りで保存 |
@@ -102,7 +103,7 @@ Base64 URL safe、パディングなし、UTF-8。時刻はUnix epochミリ秒�
 
 | 判断 | 理由・トレードオフ |
 |---|---|
-| SAFでURI参照、画像コピーなし | ストレージの二重消費を回避。元画像消失時の例外処理が必要 |
+| SAFでURI参照、永続コピーなし | 検査・デコード用の一時スナップショットのみ最大64MiB。元画像消失時の例外処理が必要 |
 | SharedPreferences | 小規模な設定・セットには簡潔。大量セットや高頻度書込の性能、完全な永続トランザクションは保証しない |
 | トリミング等を正規化座標で保存 | 画面サイズ、ズーム、縦長画像に依存しない。整数ピクセルに変換すると丸めが生じる |
 | ページ単位の領域デコード | 長い画像でも必要なページを優先。非対応形式やEXIF付き画像は縮小フォールバックで画質が劣化し得る |

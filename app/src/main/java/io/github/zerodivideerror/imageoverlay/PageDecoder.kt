@@ -7,7 +7,6 @@ import android.graphics.BitmapRegionDecoder
 import android.graphics.ImageDecoder
 import android.graphics.Rect
 import android.media.ExifInterface
-import android.net.Uri
 
 data class PageRequest(val selection: ImageSelection, val crop: Crop, val pages: PageLayout)
 
@@ -28,48 +27,43 @@ fun loadPreviewRegion(context: Context,selection: ImageSelection,region: Preview
 
 /** Prefer sampled region decoding; fall back to bounded, orientation-aware ImageDecoder cropping for unsupported or rotated sources. */
 @Suppress("DEPRECATION")
-private fun decodeRegion(context: Context, sourceUri: String, maxSide: Int, bounds: (Int,Int)->IntArray): DecodedRegion {
-    val uri=Uri.parse(sourceUri)
-    val resolver=context.contentResolver
-    // ImageDecoder honors EXIF rotation; the region decoder uses unrotated source coordinates.
-    // Fall back for rotated images and unsupported formats rather than crop the wrong region.
-    val orientation=try {
-        resolver.openInputStream(uri)?.use {
-            ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION,ExifInterface.ORIENTATION_NORMAL)
-        } ?: ExifInterface.ORIENTATION_UNDEFINED
-    } catch(e: java.io.IOException) { ExifInterface.ORIENTATION_UNDEFINED }
-    if(orientation==ExifInterface.ORIENTATION_NORMAL || orientation==ExifInterface.ORIENTATION_UNDEFINED) {
-        val region=try {
-            resolver.openInputStream(uri)?.use { input ->
-                val reader=BitmapRegionDecoder.newInstance(input,false) ?: return@use null
-                try {
+private fun decodeRegion(context: Context, sourceUri: String, maxSide: Int, bounds: (Int,Int)->IntArray): DecodedRegion =
+    withCheckedImage(context,sourceUri) { file,format ->
+        // The region decoder and EXIF parser only receive the checked snapshot.
+        // ImageDecoder handles orientation and formats without region decoding.
+        val regionCapable=format==ImageFormat.JPEG || format==ImageFormat.PNG || format==ImageFormat.WEBP
+        val orientation=if(regionCapable) try {
+            ExifInterface(file.absolutePath).getAttributeInt(ExifInterface.TAG_ORIENTATION,ExifInterface.ORIENTATION_NORMAL)
+        } catch(e: java.io.IOException) { ExifInterface.ORIENTATION_UNDEFINED }
+        else ExifInterface.ORIENTATION_UNDEFINED
+        if(regionCapable && (orientation==ExifInterface.ORIENTATION_NORMAL || orientation==ExifInterface.ORIENTATION_UNDEFINED)) {
+            val region=try {
+                val reader=BitmapRegionDecoder.newInstance(file.absolutePath,false)
+                if(reader==null) null else try {
+                    ImageInputPolicy.checkDimensions(reader.width,reader.height)
                     val b=bounds(reader.width,reader.height)
                     val sample=regionSample(b[2]-b[0],b[3]-b[1],maxSide)
                     val decoded=reader.decodeRegion(Rect(b[0],b[1],b[2],b[3]),BitmapFactory.Options().apply {
                         inSampleSize=sample
                         inPreferredConfig=Bitmap.Config.ARGB_8888
                     })
-                    decoded?.let { DecodedRegion(it,PreviewRegion.fromBounds(b,reader.width,reader.height)) }
+                    decoded?.let { DecodedRegion(checkedDecodedBitmap(it,maxSide),PreviewRegion.fromBounds(b,reader.width,reader.height)) }
                 } finally { reader.recycle() }
-            }
-        } catch(e: java.io.IOException) { null }
-          catch(e: IllegalArgumentException) { null }
-          catch(e: RuntimeException) { if(e is SecurityException) throw e else null }
-        if(region!=null) return region
+            } catch(e: ImageRejectedException) { throw e }
+              catch(e: java.io.IOException) { null }
+              catch(e: IllegalArgumentException) { null }
+              catch(e: RuntimeException) { if(e is SecurityException) throw e else null }
+            if(region!=null) return@withCheckedImage region
+        }
+        var decodedBounds=PreviewRegion(0f,0f,1f,1f)
+        val decoded=ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder,info,_ ->
+            val size=configureImageDecoder(decoder,info,format,maxSide)
+            val b=bounds(size.width,size.height)
+            decodedBounds=PreviewRegion.fromBounds(b,size.width,size.height)
+            decoder.setCrop(Rect(b[0],b[1],b[2],b[3]))
+        }
+        DecodedRegion(checkedDecodedBitmap(decoded,maxSide),decodedBounds)
     }
-    // Fallback keeps the total decoded image bounded (and correctly oriented).
-    var decodedBounds=PreviewRegion(0f,0f,1f,1f)
-    val decoded=ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver,uri)) { decoder,info,_ ->
-        decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
-        decoder.memorySizePolicy=ImageDecoder.MEMORY_POLICY_LOW_RAM
-        val size=decodeSize(info.size.width,info.size.height,maxSide)
-        if(size.width!=info.size.width || size.height!=info.size.height) decoder.setTargetSize(size.width,size.height)
-        val b=bounds(size.width,size.height)
-        decodedBounds=PreviewRegion.fromBounds(b,size.width,size.height)
-        decoder.setCrop(Rect(b[0],b[1],b[2],b[3]))
-    }
-    return DecodedRegion(decoded,decodedBounds)
-}
 
 /** Return a power-of-two sample factor whose rounded-up dimensions fit the maximum side. */
 fun regionSample(width: Int,height: Int,maxSide: Int): Int {

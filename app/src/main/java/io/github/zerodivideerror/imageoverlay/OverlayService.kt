@@ -155,7 +155,7 @@ class OverlayService : Service() {
                         Toast.makeText(this,localizedText(R.string.overlay_memory_error),Toast.LENGTH_LONG).show()
                     } else {
                         state.clearSelection(request.selection)
-                        Toast.makeText(this,localizedText(R.string.image_missing),Toast.LENGTH_LONG).show()
+                        Toast.makeText(this,localizedText(if(it is ImageRejectedException) R.string.image_rejected else R.string.image_missing),Toast.LENGTH_LONG).show()
                     }
                     stopSelf()
                 }

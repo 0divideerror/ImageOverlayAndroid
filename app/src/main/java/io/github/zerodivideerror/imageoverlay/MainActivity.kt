@@ -313,6 +313,9 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode,resultCode,data)
         if(requestCode==100 && resultCode==RESULT_OK) {
             val uri=data?.data ?: return
+            if(uri.scheme!="content" || uri.authority.isNullOrBlank()) {
+                setStatus(R.string.image_rejected); return
+            }
             try {
                 contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch(e:SecurityException) {
@@ -465,7 +468,7 @@ class MainActivity : Activity() {
                 stopService(Intent(this,OverlayService::class.java))
                 discardPreview()
                 setStatus(R.string.preview_memory_error)
-            } else clearSelection(R.string.image_missing)
+            } else clearSelection(if(it is ImageRejectedException) R.string.image_rejected else R.string.image_missing)
         }
     }
     /** Cancel obsolete tile work and decode the requested zoomed region on a dedicated worker. */

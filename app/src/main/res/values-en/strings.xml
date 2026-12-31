@@ -37,6 +37,7 @@
     <string name="image_unavailable">Image is no longer available. Please select it again.</string>
     <string name="image_selected">Image selected</string>
     <string name="preview_memory_error">Not enough memory to load the image. Please try again.</string>
+    <string name="image_rejected">Unsupported, invalid, or oversized image. Please select another image.</string>
     <string name="image_missing">Image was deleted or could not be read. Please select it again.</string>
     <string name="no_pages">No page split</string>
     <string name="crop_preview">Image crop preview</string>

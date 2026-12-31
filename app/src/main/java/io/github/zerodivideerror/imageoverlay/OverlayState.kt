@@ -172,11 +172,9 @@ class OverlayState internal constructor(
         set(value) { if(value==null) prefs.edit().remove("width").apply() else prefs.edit().putInt("x",value.x).putInt("y",value.y).putInt("width",value.width).putInt("height",value.height).apply() }
 }
 
-/** Open and immediately close a read descriptor for the source; propagate access errors to the caller. */
+/** Revalidate source bytes, format and dimensions without allocating a full bitmap. */
 fun checkImageReadable(context: Context, uri: String) {
-    val source = context.contentResolver.openAssetFileDescriptor(Uri.parse(uri), "r")
-        ?: throw java.io.FileNotFoundException("Image no longer available")
-    source.use { }
+    withCheckedImage(context,uri) { _,_ -> Unit }
 }
 
 data class PixelSize(val width: Int, val height: Int)
@@ -199,13 +197,12 @@ fun fitOverlaySize(desiredWidth: Float, aspect: Float, screenW: Int, screenH: In
         (w/aspect).roundToInt().coerceIn(minH.coerceIn(1,maxH),maxH))
 }
 
-/** Decode a software bitmap using the low-RAM policy and a bounded target size. */
+/** Decode a software bitmap from a bounded, validated private snapshot. */
 fun loadImage(context: Context, uri: String, maxSide: Int = 2048): Bitmap =
-    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, Uri.parse(uri))) { decoder, info, _ ->
-        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        decoder.memorySizePolicy = ImageDecoder.MEMORY_POLICY_LOW_RAM
-        val size = decodeSize(info.size.width,info.size.height,maxSide)
-        if (size.width != info.size.width || size.height != info.size.height) decoder.setTargetSize(size.width,size.height)
+    withCheckedImage(context,uri) { file,format ->
+        checkedDecodedBitmap(ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder,info,_ ->
+            configureImageDecoder(decoder,info,format,maxSide)
+        },maxSide)
     }
 
 /** Convert density-independent pixels to rounded physical pixels for this context. */

@@ -214,13 +214,14 @@ if not E2E_ONLY:
 
 
 # Regression smoke tests on the real Android app, after recording the public demo.
-def seed_selection():
-    """Restart the preview app with a fresh sample image and persisted selection."""
+def seed_selection(data=None, expect_valid=True):
+    """Restart with a fresh private fixture and persisted selection, optionally invalid."""
     shell(f"am force-stop {PKG}")
-    shell(f"""run-as {PKG} sh -c 'cat > files/demo.png'""", demo_image(False))
+    shell(f"""run-as {PKG} sh -c 'cat > files/demo.png'""", (demo_image(False) if data is None else data))
     shell(f"""run-as {PKG} sh -c 'cat > shared_prefs/overlay.xml'""", prefs.encode())
     shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
-    bounds("text", "画像を選択しました")
+    if expect_valid:
+        bounds("text", "画像を選択しました")
 
 def assert_no_selection():
     """Check that the cleared selection is reflected in the main screen."""
@@ -267,6 +268,18 @@ shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity
 assert_no_selection()
 bounds("text", "画像が削除されたか、読み取れません。再選択してください。")
 print("PASS: missing original clears stale selection")
+
+# Non-image data with a .png name and a truncated PNG must never start an overlay.
+for label, data in [("non-image", b"%PDF-1.7 synthetic document"),
+                    ("truncated PNG", b"\x89PNG\r\n\x1a\n")]:
+    seed_selection(data, expect_valid=False)
+    bounds("text", "画像形式が未対応、破損、またはサイズ上限を超えています。別の画像を選択してください。")
+    assert_no_selection()
+    toggle_bounds("top", "オーバーレイ表示", enabled=False)
+    assert b"ServiceRecord" not in shell(f"dumpsys activity services {PKG}/io.github.zerodivideerror.imageoverlay.OverlayService")
+    assert shell(f"run-as {PKG} cat files/demo.png") == data, "Source was modified"
+    print(f"PASS: {label} is rejected; overlay stopped and source untouched")
+
 
 # Rotation/reopening exercises Activity destruction and recreation. PSS is diagnostic,
 # not a fixed threshold; compare values across cycles on the same emulator.

@@ -1,0 +1,69 @@
+name: Merge tested dependency updates
+
+# The privileged follow-up must never check out or execute PR content.
+on:
+  workflow_run:
+    workflows: [Android CI]
+    types: [completed]
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+jobs:
+  merge:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.actor.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate the tested PR and merge its exact head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+
+          def api(path):
+              return json.loads(subprocess.check_output(["gh", "api", path]))
+
+          repo = os.environ["GH_REPO"]
+          head = os.environ["HEAD_SHA"]
+          run = api(f"repos/{repo}/actions/runs/{os.environ['RUN_ID']}")
+          if run["conclusion"] != "success" or run["head_sha"] != head or run["event"] != "pull_request":
+              raise SystemExit("Run is not a successful PR validation.")
+          jobs = api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
+          for required in ("build", "ui-test", "dependency-audit / npm", "dependency-audit / maven-and-python"):
+              if not any(j["name"] == required and j["conclusion"] == "success" for j in jobs):
+                  raise SystemExit(f"Missing successful check: {required}")
+          # Do not trust PR-supplied workflows, artifacts, scripts, or arbitrary filenames.
+          prs = api(f"repos/{repo}/commits/{head}/pulls")
+          matches = [p for p in prs if p["state"] == "open" and p["head"]["sha"] == head
+                     and p["base"]["ref"] == "main" and p["user"]["login"] == "dependabot[bot]"
+                     and p["head"]["repo"]["full_name"] == repo]
+          if len(matches) != 1:
+              raise SystemExit("No unique current Dependabot PR; no merge.")
+          pr = matches[0]
+          match = re.fullmatch(r"Bump (.+) from (\d+)\.(\d+)\.(\d+) to (\d+)\.(\d+)\.(\d+)(?: in /[^ ]+)?", pr["title"])
+          if not match:
+              print("Grouped, non-semver or unusual update: manual review.")
+              raise SystemExit(0)
+          old, new = tuple(map(int, match.groups()[1:4])), tuple(map(int, match.groups()[4:7]))
+          if new <= old or new[0] != old[0] or (old[0] == 0 and new[1] != old[1]):
+              print("Major or pre-1.0 minor update: manual review.")
+              raise SystemExit(0)
+          files = api(f"repos/{repo}/pulls/{pr['number']}/files?per_page=100")
+          allowed = {"e2e/package.json", "e2e/package-lock.json", "build.gradle.kts", "app/build.gradle.kts", "requirements.txt"}
+          if not files or any(f["filename"] not in allowed or f["status"] != "modified" for f in files):
+              print("Workflow or unexpected file changes: manual review.")
+              raise SystemExit(0)
+          if pr["changed_files"] != len(files):
+              raise SystemExit("Incomplete file list; no merge.")
+          # Do not merge an update tested against an obsolete base.
+          base = api(f"repos/{repo}/branches/main")["commit"]["sha"]
+          tested = [p for p in run.get("pull_requests", []) if p["number"] == pr["number"]]
+          if len(tested) != 1 or tested[0]["base"]["sha"] != base or pr["base"]["sha"] != base:
+              raise SystemExit("Base advanced; re-run CI before merging.")
+          subprocess.run(["gh", "pr", "merge", str(pr["number"]), "--squash", "--match-head-commit", head], check=True)
+          PY

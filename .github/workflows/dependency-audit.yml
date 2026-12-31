@@ -1,0 +1,52 @@
+name: Dependency audit
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '19 20 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Audit locked npm dependencies (including development dependencies)
+        working-directory: e2e
+        run: npm audit --audit-level=low --package-lock-only
+  maven-and-python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Resolve Android app, test and Gradle plugin dependencies
+        run: gradle --no-daemon --init-script scripts/gradle-audit.init.gradle exportAuditDependencies
+      - name: Audit resolved Maven coordinates and Python fixture dependencies
+        run: |
+          docker run --rm -v "$PWD:/src:ro" ghcr.io/google/osv-scanner:v2.8.1 scan source \
+            --lockfile=/src/build/audit/gradle.lockfile \
+            --lockfile=/src/requirements.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resolved-dependency-inventory
+          path: build/audit/gradle.lockfile
+          if-no-files-found: warn

@@ -37,6 +37,7 @@
     <string name="image_unavailable">画像が利用できなくなりました。再選択してください。</string>
     <string name="image_selected">画像を選択しました</string>
     <string name="preview_memory_error">メモリ不足で画像を読み込めませんでした。再試行してください。</string>
+    <string name="image_rejected">画像形式が未対応、破損、またはサイズ上限を超えています。別の画像を選択してください。</string>
     <string name="image_missing">画像が削除されたか、読み取れません。再選択してください。</string>
     <string name="no_pages">ページ分割なし</string>
     <string name="crop_preview">画像のトリミングプレビュー</string>

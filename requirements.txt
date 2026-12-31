@@ -1,0 +1,2 @@
+# CI-only synthetic demo image and ADB regression fixtures.
+Pillow==13.0.0
