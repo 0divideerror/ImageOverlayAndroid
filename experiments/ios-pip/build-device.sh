@@ -19,8 +19,8 @@ cp "$root/Info.plist" "$app/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleSupportedPlatforms:0 string iPhoneOS' "$app/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :DTPlatformName string iphoneos' "$app/Info.plist"
 /usr/bin/plutil -lint "$app/Info.plist"
-xcrun lipo -verify_arch arm64 "$app/PiPProbe"
-xcrun vtool -show-build "$app/PiPProbe" | grep -E 'platform IOS$'
+xcrun lipo "$app/PiPProbe" -verify_arch arm64
+xcrun vtool -show-build "$app/PiPProbe" | grep -E 'platform IOS[[:space:]]*$'
 /usr/bin/codesign --force --sign - "$app"
 /usr/bin/codesign --verify --strict "$app"
 /usr/bin/ditto -c -k --keepParent "$work/Payload" "$out"
