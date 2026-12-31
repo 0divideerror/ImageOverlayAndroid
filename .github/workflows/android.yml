@@ -131,7 +131,7 @@ jobs:
       - name: Run ADB regression tests (no video)
         run: '"$RUNNER_TEMP/demo-venv/bin/python" scripts/capture_demo.py --e2e-only'
       # The model-free PoC runs even if the independent ADB assertions fail.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         id: node
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         with:
