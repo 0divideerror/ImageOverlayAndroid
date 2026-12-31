@@ -39,14 +39,51 @@ jobs:
           gradle-version: '8.11.1'
       - name: Resolve Android app, test and Gradle plugin dependencies
         run: gradle --no-daemon --init-script scripts/gradle-audit.init.gradle exportAuditDependencies
+      - name: Check out tested base for Dependabot remediation comparison
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: audit-base
+          persist-credentials: false
+      - name: Resolve Maven coordinates on tested base
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+        working-directory: audit-base
+        run: gradle --no-daemon --init-script ../scripts/gradle-audit.init.gradle exportAuditDependencies
       - name: Audit resolved Maven coordinates and Python fixture dependencies
+        env:
+          REMEDIATION: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
         run: |
-          docker run --rm -v "$PWD:/src:ro" ghcr.io/google/osv-scanner:v2.8.1 scan source \
-            --lockfile=/src/build/audit/gradle.lockfile \
-            --lockfile=/src/requirements.txt
+          set -euo pipefail
+          scan() {
+            local root="$1"
+            local report="$2"
+            local rc=0
+            docker run --rm -v "$root:/src:ro" ghcr.io/google/osv-scanner:v2.8.1 scan source --format json \
+              --lockfile=/src/build/audit/gradle.lockfile \
+              --lockfile=/src/requirements.txt > "$report" || rc=$?
+            if [[ "$rc" != 0 && "$rc" != 1 ]]; then return "$rc"; fi
+            # Only scanner exit 1 with actual findings is eligible for comparison.
+            python3 - "$report" "$rc" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          results = data["results"]
+          count = sum(len(p.get("vulnerabilities", [])) for r in results for p in r["packages"])
+          if (int(sys.argv[2]) == 1) != bool(count):
+              raise SystemExit("Inconsistent OSV exit status and report")
+          PY
+            SCAN_RC="$rc"
+          }
+          scan "$PWD" "$PWD/build/audit/head.json"
+          if [[ "$REMEDIATION" == true ]]; then
+            scan "$PWD/audit-base" "$PWD/build/audit/base.json"
+            python3 scripts/check_audit_delta.py build/audit/base.json build/audit/head.json
+          else
+            python3 scripts/check_audit_delta.py build/audit/head.json build/audit/head.json
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: resolved-dependency-inventory
-          path: build/audit/gradle.lockfile
+          path: build/audit/
           if-no-files-found: warn
