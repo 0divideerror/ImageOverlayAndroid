@@ -34,7 +34,7 @@ jobs:
       ANDROID_SERIAL: emulator-5554
       E2E_TELEMETRY_DISABLED: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Resolve and validate requested test suite
