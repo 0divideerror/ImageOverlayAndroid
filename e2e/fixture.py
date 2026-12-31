@@ -6,6 +6,7 @@ import os
 import re
 import struct
 import subprocess
+import time
 import xml.etree.ElementTree as ET
 import zlib
 
@@ -20,6 +21,27 @@ def adb(*args, data=None):
     return subprocess.check_output(
         ["adb", "-s", SERIAL, *args], input=data, timeout=30
     ).decode().strip()
+
+
+def foreground_activity():
+    """Read the top resumed activity from the dedicated emulator."""
+    return next((line.strip() for line in adb("shell", "dumpsys", "activity", "activities").splitlines()
+                 if "topResumedActivity" in line or "mResumedActivity" in line), "")
+
+
+def launch_editor():
+    """Start the seeded debug editor without the framework's redundant close/open cycle."""
+    adb("shell", "am", "force-stop", PKG)
+    result = adb("shell", "am", "start", "-W", "-n", f"{PKG}/{ACTIVITY}")
+    if "Status: ok" not in result:
+        raise RuntimeError(f"Editor launch failed: {result}")
+    deadline = time.monotonic() + 15
+    foreground = foreground_activity()
+    while not (PKG in foreground and "MainActivity" in foreground) and time.monotonic() < deadline:
+        time.sleep(0.25)
+        foreground = foreground_activity()
+    if PKG not in foreground or "MainActivity" not in foreground:
+        raise RuntimeError(f"Editor not foreground after launch: {foreground}")
 
 
 def chunk(tag, data):
@@ -82,8 +104,7 @@ def report_state():
                          cuts=f[7], index=int(f[8]), overlap=int(f[9]), timestamp=int(f[10])))
     source = subprocess.run(["adb", "-s", SERIAL, "shell", "run-as", PKG, "test", "-f", "files/fixture.png"],
                             timeout=30, capture_output=True).returncode == 0
-    foreground = next((line.strip() for line in adb("shell", "dumpsys", "activity", "activities").splitlines()
-                       if "topResumedActivity" in line or "mResumedActivity" in line), "")
+    foreground = foreground_activity()
     print(json.dumps(dict(foreground=foreground, uri=prefs.get("uri"), crop=[float(prefs.get(k, 0)) for k in ("left","top","right","bottom")],
                           cuts=prefs.get("pageCuts", ""), index=int(prefs.get("pageIndex", 0)),
                           overlap=int(prefs.get("pageOverlap", 0)), opacity=float(prefs.get("opacity", 1)),
@@ -113,8 +134,7 @@ def main():
         report_state()
         return
     if args.relaunch:
-        adb("shell", "am", "force-stop", PKG)
-        adb("shell", "am", "start", "-W", "-n", f"{PKG}/{ACTIVITY}")
+        launch_editor()
         return
     if args.picker_back:
         # The real system picker runs outside the app's instrumentation UID.
