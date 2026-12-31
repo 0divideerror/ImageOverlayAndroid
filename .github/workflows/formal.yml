@@ -1,0 +1,29 @@
+name: Formal specification (Lean 4)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'formal/**'
+      - 'docs/*.md'
+      - '.github/workflows/formal.yml'
+  pull_request:
+    paths:
+      - 'formal/**'
+      - 'docs/*.md'
+      - '.github/workflows/formal.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check all model theorems
+        uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: formal

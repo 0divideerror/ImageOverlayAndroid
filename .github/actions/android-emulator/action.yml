@@ -1,0 +1,28 @@
+name: Disposable Android emulator
+description: Boot a clean API 35 emulator with a shared SDK-image cache and fail-fast diagnostics.
+runs:
+  using: composite
+  steps:
+    - id: sdk
+      shell: bash
+      run: |
+        set -euo pipefail
+        sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+        image="$sdk/system-images/android-35/google_apis/x86_64"
+        echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+        echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+        echo "image=$image" >> "$GITHUB_OUTPUT"
+        if [[ -f "$image/system.img" && -f "$image/package.xml" ]]; then
+          echo "installed=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "installed=false" >> "$GITHUB_OUTPUT"
+        fi
+    - name: Restore Android 35 system image
+      if: steps.sdk.outputs.installed != 'true'
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.sdk.outputs.image }}
+        key: android-image-api35-google-apis-x86_64-v1-${{ runner.os }}-${{ runner.arch }}
+    - name: Launch dedicated emulator
+      shell: bash
+      run: bash scripts/start_ci_emulator.sh

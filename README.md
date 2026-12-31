@@ -73,6 +73,8 @@ Android用のシンプルな画像オーバーレイアプリです。攻略メ�
 
 ## 開発
 
+設計・仕様・Lean 4 による形式検証の範囲は [設計ドキュメント](docs/README.md) を参照してください。
+
 Kotlin / Android SDK / ネイティブView / WindowManager（TYPE_APPLICATION_OVERLAY）/ Foreground Service / Storage Access Framework。
 
 JDK 17、Gradle 8.11.1、Android SDK 35を使用します。
@@ -93,7 +95,7 @@ adb install -g app/build/outputs/apk/debug/app-debug.apk
 python scripts/capture_demo.py --e2e-only
 ```
 
-GitHub Actions の **Android E2E and demo** では、画像選択、トリミング、ページ送り、選択解除、言語切替、マイセットの更新・名前変更・検索・復元・削除・元画像消失を検証し、同じ実行でデモを撮影します。
+GitHub Actions の **Android CI** では、ビルド済みデバッグAPKを再利用して、画像選択、トリミング、ページ送り、選択解除、言語切替、マイセットの更新・名前変更・検索・復元・削除・元画像消失を検証します。動画撮影は **Android E2E and demo** の手動実行から行えます。
 
 ### リリース署名
 一度だけキーストアを作成（JDKのkeytool、または別の安全な環境で生成）し、ファイルとパスワードを安全にバックアップする。秘密鍵をGitにコミットしないこと。
@@ -121,4 +123,4 @@ Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-
 
 ### e2e フレームワーク（PoC）
 
-既存のADBテストとは別に、[e2e](https://github.com/e2e-inc/e2e) によるAndroid UIテストを試験導入しました。標準はAPIキー不要のロケーター方式で、自然言語操作はローカルで任意に試せます。詳細は [e2e/README.md](e2e/README.md) を参照してください。
+既存のADBテストとは別に、[e2e](https://github.com/e2e-inc/e2e) によるAndroid UIテストを試験導入しました。通常のAndroid CIでは同じ専用エミュレーターでAPIキー不要のロケーター方式を実行し、自然言語操作はローカルで任意に試せます。詳細は [e2e/README.md](e2e/README.md) を参照してください。

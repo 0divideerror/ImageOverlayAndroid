@@ -2,11 +2,6 @@ name: e2e framework PoC
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'e2e/**'
-      - '.github/workflows/e2e-poc.yml'
 
 permissions:
   contents: read
@@ -42,24 +37,11 @@ jobs:
       - name: Build debug app
         run: gradle --no-daemon assembleDebug
       - name: Start dedicated emulator
+        uses: ./.github/actions/android-emulator
+      - name: Install and configure preview app
         run: |
-          set -euo pipefail
-          sudo chmod a+rw /dev/kvm
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
-          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
-          test -x "$ANDROID_HOME/platform-tools/adb"
-          "$ANDROID_HOME/platform-tools/adb" version
-          "$ANDROID_HOME/platform-tools/adb" start-server
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n imageoverlay-e2e-poc -k "system-images;android-35;google_apis;x86_64"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd imageoverlay-e2e-poc -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device
-          timeout 300 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
           adb shell wm size 1080x2400
           adb shell wm density 320
-          adb shell input keyevent KEYCODE_WAKEUP
-          adb shell wm dismiss-keyguard
           adb install -g app/build/outputs/apk/debug/app-debug.apk
       - name: Run model-free tests
         working-directory: e2e

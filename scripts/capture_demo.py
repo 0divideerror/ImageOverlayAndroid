@@ -202,13 +202,15 @@ try:
     screenshot("page2.png")
     time.sleep(3)
 finally:
-    shell("pkill -INT screenrecord || true")
-    record.wait(timeout=20)
-adb("pull", "/sdcard/imageoverlay-demo.mp4", str(OUT/"demo.mp4"))
-subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(OUT/"demo.mp4"),
-                "-vf", "fps=10,scale=360:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse",
-                "-loop", "0", str(OUT/"demo.gif")], check=True)
-assert (OUT/"demo.mp4").stat().st_size > 10000
+    if record is not None:
+        shell("pkill -INT screenrecord || true")
+        record.wait(timeout=20)
+if not E2E_ONLY:
+    adb("pull", "/sdcard/imageoverlay-demo.mp4", str(OUT/"demo.mp4"))
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(OUT/"demo.mp4"),
+                    "-vf", "fps=10,scale=360:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b]paletteuse",
+                    "-loop", "0", str(OUT/"demo.gif")], check=True)
+    assert (OUT/"demo.mp4").stat().st_size > 10000
 
 
 # Regression smoke tests on the real Android app, after recording the public demo.

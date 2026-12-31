@@ -6,9 +6,6 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/demo.yml'
-      - 'scripts/capture_demo.py'
-      - 'app/src/main/**'
-      - 'app/build.gradle.kts'
 
 concurrency:
   group: imageoverlay-demo
@@ -31,29 +28,19 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - name: Build preview app
-        run: gradle --no-daemon testDebugUnitTest assembleDebug
+        run: gradle --no-daemon assembleDebug
       - name: Set up recording tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          if ! command -v ffmpeg >/dev/null || [[ ! -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf ]]; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg fonts-dejavu-core
+          fi
           python3 -m venv "$RUNNER_TEMP/demo-venv"
           "$RUNNER_TEMP/demo-venv/bin/pip" install Pillow
-          sudo chmod a+rw /dev/kvm
       - name: Start clean emulator
-        run: |
-          set -euo pipefail
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
-          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
-          test -x "$ANDROID_HOME/platform-tools/adb"
-          "$ANDROID_HOME/platform-tools/adb" version
-          "$ANDROID_HOME/platform-tools/adb" start-server
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n imageoverlay-demo -k "system-images;android-35;google_apis;x86_64"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd imageoverlay-demo -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device
-          timeout 300 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
-          adb install -g app/build/outputs/apk/debug/app-debug.apk
+        uses: ./.github/actions/android-emulator
+      - name: Install preview app
+        run: adb install -g app/build/outputs/apk/debug/app-debug.apk
       - name: Run Android E2E and capture app demo
         run: '"$RUNNER_TEMP/demo-venv/bin/python" scripts/capture_demo.py'
       - uses: actions/upload-artifact@v4

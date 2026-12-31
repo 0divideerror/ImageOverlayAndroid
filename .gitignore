@@ -14,3 +14,7 @@ e2e/.e2e/
 e2e/.e2e-agent/
 e2e/.env*
 e2e/__pycache__/
+
+# Lean generated outputs
+formal/.lake/
+scripts/__pycache__/
