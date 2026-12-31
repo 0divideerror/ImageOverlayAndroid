@@ -54,18 +54,18 @@ jobs:
         run: |
           rm -f docs/demo/trailer.gif docs/demo/trailer.mp4
           "$RUNNER_TEMP/demo-venv/bin/python" scripts/capture_demo.py --demo-only
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ImageOverlay-demo
           path: docs/demo/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: ImageOverlay-partial-demo
           path: docs/demo/
           if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: ImageOverlay-emulator-log

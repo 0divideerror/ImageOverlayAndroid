@@ -149,7 +149,7 @@ jobs:
           PY
       - name: Upload AI execution evidence
         if: always() && steps.evidence.outcome == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: imageoverlay-ai-e2e-results
           path: e2e/.e2e-agent/
