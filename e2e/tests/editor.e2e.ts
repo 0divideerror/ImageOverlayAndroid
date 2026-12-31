@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from '@e2e-dev/mobile';
 import { expect } from 'e2e';
-import { editing, relaunch, seed, state, waitState } from '../support';
+import { editing, pickerBack, relaunch, seed, state, waitState } from '../support';
 
 /** IMG-01: Cancelling the real document picker must preserve an existing selection. */
 test('IMG-01 cancelling the document picker preserves current edits', async ({ app, screen }) => {
@@ -14,8 +14,9 @@ test('IMG-01 cancelling the document picker preserves current edits', async ({ a
   await expect(screen.getByText('Image actions', { exact: true })).toBeVisible();
   await screen.getByText('Change image', { exact: true }).tap();
   await waitState('system document picker opened', s => /documentsui/i.test(s.foreground));
-  // OS dialog navigation is deliberately deterministic, not delegated to a paid agent.
-  await app.back();
+  // Verify actual system Back navigation through the dedicated emulator shell.
+  pickerBack();
+  await waitState('editor resumed after picker cancellation', s => /MainActivity/.test(s.foreground));
   await expect(screen.getByText('Image selected')).toBeVisible();
   assert.deepEqual(editing(state()), editing(before));
 });
@@ -27,7 +28,8 @@ test('IMG-01 empty preview opens the picker and cancellation stays empty', async
   await expect(screen.getByLabel('Tap to select an image')).toBeVisible();
   await screen.getByLabel('Tap to select an image').tap();
   await waitState('system document picker opened', s => /documentsui/i.test(s.foreground));
-  await app.back();
+  pickerBack();
+  await waitState('editor resumed after picker cancellation', s => /MainActivity/.test(s.foreground));
   await expect(screen.getByLabel('Tap to select an image')).toBeVisible();
   await expect(screen.getByTestId(/overlay_toggle_top$/)).toBeDisabled();
   assert.equal(state().uri, null);

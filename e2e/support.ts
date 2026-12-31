@@ -33,6 +33,11 @@ export function seed(scenario: Scenario = 'default'): void {
   execFileSync('python3', ['fixture.py', '--scenario', scenario], { stdio: 'inherit' });
 }
 
+/** Send Back to the real foreground system picker using the dedicated emulator shell. */
+export function pickerBack(): void {
+  execFileSync('python3', ['fixture.py', '--picker-back'], { stdio: 'inherit' });
+}
+
 /** Restart the same debug application without resetting its persisted state. */
 export function relaunch(): void {
   execFileSync('python3', ['fixture.py', '--relaunch'], { stdio: 'inherit' });

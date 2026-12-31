@@ -99,6 +99,7 @@ def main():
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--state", action="store_true")
     parser.add_argument("--relaunch", action="store_true")
+    parser.add_argument("--picker-back", action="store_true")
     parser.add_argument("--scenario", default="default",
                         choices=["default", "empty", "edited", "saved", "two-sets", "missing-set", "missing", "invalid", "denied"])
     args = parser.parse_args()
@@ -115,6 +116,20 @@ def main():
         adb("shell", "am", "force-stop", PKG)
         adb("shell", "am", "start", "-W", "-n", f"{PKG}/{ACTIVITY}")
         return
+    if args.picker_back:
+        # The real system picker runs outside the app's instrumentation UID.
+        # Use the emulator shell to send Back, not an app-scoped key injection.
+        foreground = adb("shell", "dumpsys", "activity", "activities")
+        if not any("documentsui" in line.lower() for line in foreground.splitlines()
+                   if "topResumedActivity" in line or "mResumedActivity" in line):
+            raise RuntimeError("Document picker is not the foreground activity")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        return
+    # Reset only the disposable emulator's picker processes before every case.
+    # A failed case must not leak a system dialog or picker ANR into later tests.
+    for package in ("com.google.android.documentsui", "com.android.documentsui"):
+        adb("shell", "am", "force-stop", package)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
     if adb("shell", "pm", "clear", PKG) != "Success":
         raise RuntimeError("Could not clear preview app")
     adb("shell", "appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "deny" if args.scenario == "denied" else "allow")
