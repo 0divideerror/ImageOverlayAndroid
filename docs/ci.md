@@ -24,6 +24,7 @@
 | Android CI / ui-test | 同じrun内のbuild成功後 | ArtifactのデバッグAPKを取得、エミュレーター1台でADB回帰テストとe2eロケータPoCを実行 |
 | Android E2E and demo | 手動、または撮影ワークフロー自体変更 | 実機相当のスクショ・動画・READMEの更新（元コミットからソースが変わっていない場合のみ） |
 | e2e framework PoC | 手動 | PoCだけを単独で再現・調査可能 |
+| AI-driven Android E2E (opt-in) | 手動・mainのみ・OPENAI_API_KEYが必要 | 同じ専用エミュレーターで自然言語エージェントを実行。リプレイ無効、モデル選択可、結果・トレースをArtifactとして7日保存 |
 | Formal specification (Lean 4) | 形式モデル・設計文書・形式検証ワークフロー変更、手動 | lake buildで証明を独立検証 |
 
 - 通常の変更時はAPKビルド1回、同一runのArtifactをUIテストが再利用する。従来の2つの独立エミュレーターを1台に集約。ADBテストが失敗しても、起動・インストールに成功していれば別のe2eテストを試行する。

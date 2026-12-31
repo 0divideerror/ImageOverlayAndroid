@@ -23,7 +23,7 @@ and personal images are never used. The CI workflow configures its own device.
 The test uses accessibility locators rather than screen coordinates; the
 report and failure artifacts are in `.e2e/`.
 
-## Optional natural-language PoC (local, opt-in)
+## Optional natural-language PoC (subscription login, local only)
 
 For a ChatGPT subscription, explicitly sign in and choose an available model:
 
@@ -38,5 +38,51 @@ npm run test:agent
 This uses the separate agent config and may consume subscription allowance.
 It sends the synthetic test screen/context to the selected model provider.
 The outcome is checked by a deterministic locator. No credentials are
-committed and CI never runs it. Its results/cache are ignored by Git.
+committed and CI never runs this OAuth variant. Its results/cache are ignored by Git.
 Consult [e2e subscriptions](https://e2e.com/docs/subscriptions) for details.
+
+
+## Live AI-driven E2E (OpenAI API, manual GitHub Actions)
+
+1. Create an API key for a dedicated test project at
+   [OpenAI API keys](https://platform.openai.com/api-keys). Configure API billing and
+   appropriate project usage limits/alerts separately from a ChatGPT subscription.
+2. In the repository, go to **Settings → Secrets and variables → Actions →
+   New repository secret**, name it `OPENAI_API_KEY`, and save the key there.
+   Never put it in a commit, workflow input, issue, chat, or log.
+3. Go to **Actions → AI-driven Android E2E (opt-in) → Run workflow**,
+   select the trusted `main` branch, and choose an accessible OpenAI API
+   model (default: `gpt-4.1-mini`). The model needs tool calling; image
+   input is useful for agent screenshots.
+4. Download the **imageoverlay-ai-e2e-results** artifact: JUnit XML,
+   Markdown summary, JSON report, traces and recordings as provided by the
+   mobile engine. Evidence is kept for 7 days, including on test failure.
+   Because the repository may be public, the workflow uses only a
+   disposable emulator and the synthetic fixture. The evidence gate also
+   rejects files containing the literal API key (not a complete leak guarantee).
+
+The API workflow is manual only; push/PR and the regular Android CI do not
+call a paid model. It checks the secret before provisioning the emulator,
+uses read-only repository permissions and does not retain checkout credentials.
+The secret is scoped to credential checks and the test step, not the build.
+The configuration sets cache off, one worker, no retries, a four-minute
+test timeout and at most 20 model-call turns and 20 actions per agent step,
+so a single run is bounded but its actual API cost still depends on token
+usage and provider pricing. GitHub's job timeout adds a separate limit.
+Only run code you trust with the secret. The API sends the test instructions
+and synthetic screen context to OpenAI; no personal photos or release app data.
+
+Local API alternative (with a dedicated disposable emulator and the debug APK):
+
+```sh
+cd e2e
+# Supply OPENAI_API_KEY securely via your shell/secret manager.
+export E2E_OPENAI_MODEL=gpt-4.1-mini
+npm run list:agent:api
+npm run test:agent:api
+```
+
+The local OAuth option above is unchanged. Test discovery does not need an API
+key; actual API-backed execution does. The initial scenario's deterministic
+assertion confirms the named set card appears; it does not independently prove
+that every previous setting is unchanged. See `agent-tests/my-sets.e2e.ts`.

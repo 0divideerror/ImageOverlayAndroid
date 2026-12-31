@@ -123,4 +123,4 @@ Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-
 
 ### e2e フレームワーク（PoC）
 
-既存のADBテストとは別に、[e2e](https://github.com/e2e-inc/e2e) によるAndroid UIテストを試験導入しました。通常のAndroid CIでは同じ専用エミュレーターでAPIキー不要のロケーター方式を実行し、自然言語操作はローカルで任意に試せます。詳細は [e2e/README.md](e2e/README.md) を参照してください。
+既存のADBテストとは別に、[e2e](https://github.com/e2e-inc/e2e) によるAndroid UIテストを試験導入しました。通常のAndroid CIでは同じ専用エミュレーターでAPIキー不要のロケーター方式を実行し、自然言語操作はローカルのOAuth方式に加え、OpenAI APIキーをGitHub Secretsに登録して **AI-driven Android E2E (opt-in)** を手動実行できます（通常CIでは課金しません）。詳細は [e2e/README.md](e2e/README.md) を参照してください。

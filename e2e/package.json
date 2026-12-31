@@ -6,7 +6,9 @@
     "test": "python3 fixture.py --check && e2e run",
     "test:agent": "python3 fixture.py --check && e2e run --config e2e.agent.config.ts",
     "list": "e2e list",
-    "list:agent": "e2e list --config e2e.agent.config.ts"
+    "list:agent": "e2e list --config e2e.agent.config.ts",
+    "test:agent:api": "python3 fixture.py --check && e2e run --config e2e.agent.api.config.ts",
+    "list:agent:api": "e2e list --config e2e.agent.api.config.ts"
   },
   "type": "module",
   "dependencies": {
