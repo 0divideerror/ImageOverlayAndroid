@@ -4,6 +4,7 @@ import argparse
 import base64
 import contextlib
 import io
+import os
 import pathlib
 import re
 import shlex
@@ -13,6 +14,8 @@ import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw, ImageFont
 
 PKG = "io.github.zerodivideerror.imageoverlay.preview"
+SERIAL = os.environ.get("ANDROID_SERIAL", "emulator-5554")
+ADB = ["adb", "-s", SERIAL]
 OUT = pathlib.Path("docs/demo")
 parser=argparse.ArgumentParser(description="Run Android E2E tests on a disposable emulator")
 modes=parser.add_mutually_exclusive_group()
@@ -23,10 +26,32 @@ E2E_ONLY=args.e2e_only
 if not E2E_ONLY:
     OUT.mkdir(parents=True, exist_ok=True)
 
+PROFILE = {"adb_count": 0, "adb_seconds": 0.0, "hierarchy_count": 0, "hierarchy_seconds": 0.0}
+case_started = time.monotonic()
+
+
+def report_timing(name):
+    """Report time and ADB workload for each sequential legacy scenario."""
+    global case_started
+    now = time.monotonic()
+    print(f"TIMING legacy/{name}: {now-case_started:.1f}s; "
+          f"adb={PROFILE['adb_count']} calls/{PROFILE['adb_seconds']:.1f}s; "
+          f"hierarchy={PROFILE['hierarchy_count']} calls/{PROFILE['hierarchy_seconds']:.1f}s (included in adb)",
+          flush=True)
+    case_started = now
+    for key in PROFILE:
+        PROFILE[key] = 0
+
+
 def adb(*args, data=None):
-    """Run an ADB command, returning stdout bytes and propagating failures."""
-    return subprocess.run(["adb", *args], input=data, check=True,
-                          stdout=subprocess.PIPE).stdout
+    """Run a bounded ADB command against only the selected disposable emulator."""
+    started = time.monotonic()
+    try:
+        return subprocess.run([*ADB, *args], input=data, check=True, timeout=60,
+                              stdout=subprocess.PIPE).stdout
+    finally:
+        PROFILE["adb_count"] += 1
+        PROFILE["adb_seconds"] += time.monotonic() - started
 
 def shell(command, data=None):
     """Execute a command on the selected emulator with optional stdin data."""
@@ -44,12 +69,16 @@ def try_ui_hierarchy(path="/sdcard/window.xml"):
     """Return a fresh UI hierarchy, or None while Android has no usable accessibility root."""
     # uiautomator can report a null root yet exit successfully. Remove any
     # previous dump so a stale snapshot cannot accidentally satisfy an assertion.
-    shell(f"rm -f {path}")
+    started = time.monotonic()
     try:
-        shell(f"uiautomator dump {path}")
-        root = ET.fromstring(shell(f"cat {path}"))
-    except (subprocess.CalledProcessError, ET.ParseError):
+        # One shell round trip, still requiring a newly created XML document.
+        quoted = shlex.quote(path)
+        root = ET.fromstring(shell(f"rm -f {quoted} && uiautomator dump {quoted} >/dev/null && cat {quoted}"))
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
         return None
+    finally:
+        PROFILE["hierarchy_count"] += 1
+        PROFILE["hierarchy_seconds"] += time.monotonic() - started
     if root.tag != "hierarchy" or next(root.iter("node"), None) is None:
         return None
     return root
@@ -157,7 +186,7 @@ def recording(filename, limit=90):
     """Record and retain a real emulator video, stopping the encoder even on an error."""
     remote="/sdcard/"+filename
     shell(f"rm -f {remote}")
-    proc=subprocess.Popen(["adb","shell","screenrecord","--bit-rate","1800000","--time-limit",str(limit),remote])
+    proc=subprocess.Popen([*ADB,"shell","screenrecord","--bit-rate","1800000","--time-limit",str(limit),remote])
     started=time.monotonic()
     try:
         time.sleep(1.5)
@@ -208,7 +237,7 @@ def demo_image(tall=True):
     return buf.getvalue()
 
 # Guard against accidentally overwriting app settings on a user's physical device.
-if shell("getprop ro.kernel.qemu").decode().strip()!="1":
+if not re.fullmatch(r"emulator-\d+", SERIAL) or shell("getprop ro.kernel.qemu").decode().strip()!="1":
     raise RuntimeError("E2E tests require a disposable Android emulator")
 # Test data is private to this disposable debug app. No real account or user photo.
 shell("wm size 720x1560")
@@ -241,12 +270,13 @@ plus = bounds("content-desc","ページ数を増やす")
 zoom_plus = bounds("content-desc","プレビュー拡大")
 zoom_reset = bounds("text","全体表示")
 time.sleep(1)
-record = None if E2E_ONLY else subprocess.Popen(["adb", "shell", "screenrecord", "--bit-rate", "1800000",
+record = None if E2E_ONLY else subprocess.Popen([*ADB, "shell", "screenrecord", "--bit-rate", "1800000",
                            "--time-limit", "90", "/sdcard/imageoverlay-demo.mp4"])
 started=time.monotonic()
 marks={}
 try:
-    time.sleep(1.5)
+    if not E2E_ONLY:
+        time.sleep(1.5)
     marks["crop_start"]=time.monotonic()-started
     # Read the live rectangle immediately before the gesture (configuration
     # updates on slow CI emulators can lag behind the first hierarchy dump).
@@ -299,7 +329,8 @@ try:
     time.sleep(1.1)
     assert int(pref_values().get("pageIndex",0))==1, "Next page did not persist"
     screenshot("page2.png")
-    time.sleep(3)
+    if not E2E_ONLY:
+        time.sleep(3)
     marks["end"]=time.monotonic()-started
 finally:
     if record is not None:
@@ -313,6 +344,8 @@ if not E2E_ONLY:
     render_gif(OUT/"demo.mp4","pages.gif",marks["pages_start"]-.5,marks["zoom_start"]+.5)
     render_gif(OUT/"demo.mp4","zoom.gif",marks["zoom_start"]-.5,marks["overlay_start"]+.5)
     render_gif(OUT/"demo.mp4","overlay.gif",marks["overlay_start"]-.5,marks["end"])
+if E2E_ONLY:
+    report_timing("crop-page-overlay-gesture")
 
 
 
@@ -465,6 +498,7 @@ shell(f"run-as {PKG} test -f files/demo.png")
 time.sleep(1)
 assert b"ServiceRecord" not in shell(f"dumpsys activity services {PKG}/io.github.zerodivideerror.imageoverlay.OverlayService")
 print("PASS: clearing selection preserves original and stops overlay")
+report_timing("clear-selection")
 
 # The empty preview itself opens the system document picker.
 l,t,r,b = bounds("content-desc", "タップして画像を選択")
@@ -486,6 +520,7 @@ assert_no_selection()
 bounds("content-desc", "タップして画像を選択")
 toggle_bounds("top", "オーバーレイ表示", enabled=False)
 print("PASS: empty preview opens picker; cancellation leaves selection empty")
+report_timing("empty-picker")
 
 # Simulate original deletion while the activity is backgrounded.
 seed_selection()
@@ -496,6 +531,7 @@ assert_no_selection()
 bounds("text", "画像が削除されたか、読み取れません。再選択してください。")
 assert b"ServiceRecord" not in shell(f"dumpsys activity services {PKG}/io.github.zerodivideerror.imageoverlay.OverlayService")
 print("PASS: missing original clears stale selection")
+report_timing("missing-original")
 
 # Non-image data with a .png name and a truncated PNG must never start an overlay.
 for label, data in [("non-image", b"%PDF-1.7 synthetic document"),
@@ -507,6 +543,7 @@ for label, data in [("non-image", b"%PDF-1.7 synthetic document"),
     assert b"ServiceRecord" not in shell(f"dumpsys activity services {PKG}/io.github.zerodivideerror.imageoverlay.OverlayService")
     assert shell(f"run-as {PKG} cat files/demo.png") == data, "Source was modified"
     print(f"PASS: {label} is rejected; overlay stopped and source untouched")
+    report_timing("invalid-" + label.replace(" ", "-").lower())
 
 
 # Rotation/reopening exercises Activity destruction and recreation. PSS is diagnostic,
@@ -528,6 +565,7 @@ for _ in range(4):
     press("表示を終了")
     time.sleep(.5)
 print("MEMORY AFTER\n" + shell(f"dumpsys meminfo {PKG}").decode())
+report_timing("rotation-reopen")
 
 # Start from the lower toggle, then stop from the upper toggle. Both reflect the same service.
 seed_selection()
@@ -542,6 +580,7 @@ scroll_bottom()
 toggle_bounds("bottom","オーバーレイ表示")
 scroll_top()
 print("PASS: upper and lower overlay toggles stay synchronized")
+report_timing("overlay-toggle-sync")
 
 # Change the app language from its own UI and verify persistence across launch.
 tap_bounds(bounds("content-desc","言語 / Language：日本語"))
@@ -555,6 +594,7 @@ tap_bounds(bounds("content-desc","Language / 言語: English"))
 press("日本語")
 bounds("text","画像を変更")
 print("PASS: in-app language switching and persistence")
+report_timing("language")
 
 # Save a named set, clear the selection, and restore the source and page overlap.
 seed_selection()
@@ -625,6 +665,7 @@ shell("input keyevent KEYCODE_BACK")
 assert_no_selection()
 assert not pref_values().get("savedSets")
 print("PASS: saved set search, rename, update, missing source and deletion")
+report_timing("saved-sets")
 
 # Exercise the collection editor, cross-source page changes, joined mode and saved
 # record on the real app using private test files (no device's personal images).
@@ -706,3 +747,4 @@ press("表示を終了")
 tap_bounds(bounds("content-desc","画像の選択を解除"))
 assert_no_selection()
 print("PASS: multi-image reorder, joined page layout, My Sets, overlay and page navigation")
+report_timing("multi-image")

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Mandatory ADB assertions previously covered only by the optional locator suite."""
-import json
+import argparse
+import collections
+import os
 import re
 import subprocess
 import sys
 import time
+import traceback
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -15,6 +18,17 @@ import fixture
 
 PKG = fixture.PKG
 SERIAL = fixture.SERIAL
+PROFILE = collections.defaultdict(lambda: [0, 0.0])
+
+
+def measured(category, action):
+    """Count and time expensive operations without changing their assertions."""
+    started = time.monotonic()
+    try:
+        return action()
+    finally:
+        PROFILE[category][0] += 1
+        PROFILE[category][1] += time.monotonic() - started
 
 
 def command(*args):
@@ -23,14 +37,15 @@ def command(*args):
 
 def seed(scenario="default"):
     """Reset the disposable preview package before each independent scenario."""
-    subprocess.run([sys.executable, fixture.__file__, "--scenario", scenario], check=True)
-    fixture.launch_editor()
+    def reset():
+        subprocess.run([sys.executable, fixture.__file__, "--scenario", scenario], check=True)
+        fixture.launch_editor()
+    measured("fixture", reset)
 
 
 def state():
     """Read independent on-device preference and service evidence."""
-    return json.loads(subprocess.check_output(
-        [sys.executable, fixture.__file__, "--state"], text=True, timeout=60))
+    return measured("state", fixture.read_state)
 
 
 def wait_state(description, predicate, timeout=20):
@@ -53,19 +68,65 @@ def named(s, name):
 
 
 def hierarchy():
-    """Require fresh UI data; a previous XML dump is never accepted."""
+    """Require a fresh UI tree and collect the dump time, without separate ADB launches."""
     path = "/sdcard/extra-regression.xml"
-    command("rm", "-f", path)
     try:
-        command("uiautomator", "dump", path)
-        return ET.fromstring(command("cat", path))
+        def dump():
+            return command(f"rm -f {path} && uiautomator dump {path} >/dev/null && cat {path}")
+        root = ET.fromstring(measured("hierarchy", dump))
+        return root if root.tag == "hierarchy" and next(root.iter("node"), None) is not None else None
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
         return None
 
 
+def rectangle(node):
+    """Return a non-empty screen rectangle from an Android accessibility node."""
+    coords = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+    if len(coords) == 4 and coords[2] > coords[0] and coords[3] > coords[1]:
+        return coords
+    return None
+
+
+def scroll_points(root, direction, alternate=False):
+    """Swipe inside the visible ScrollView, avoiding the editor crop/slider surfaces."""
+    containers = []
+    for node in root.iter("node"):
+        if node.get("class", "").endswith("ScrollView") or node.get("scrollable") == "true":
+            rect = rectangle(node)
+            if rect:
+                containers.append((node, rect))
+    if not containers:
+        return None
+    # The About screen's padded ScrollView starts inside its root. Swiping at a
+    # fixed screen-edge x would land *outside* it. The editor instead needs an
+    # interior margin lane because a center swipe can edit the crop or page layout.
+    about = [item for item in containers if item[0].get("resource-id", "").endswith(":id/about_scroll")]
+    node, (left, top, right, bottom) = max(
+        about or containers, key=lambda item: (item[1][2]-item[1][0]) * (item[1][3]-item[1][1]))
+    width, height = right-left, bottom-top
+    if width < 20 or height < 100:
+        return None
+    lane = max(2, int(width * (.12 if about else .03)))
+    x = right - lane if alternate else left + lane
+    high, low = top + int(height * .23), top + int(height * .79)
+    return (x, low, x, high) if direction == "down" else (x, high, x, low)
+
+
+def visible_labels(root):
+    """Keep a bounded diagnostic list of visible text and accessibility descriptions."""
+    if root is None:
+        return []
+    return [(node.get("text", "")[:160], node.get("content-desc", "")[:160])
+            for node in root.iter("node") if rectangle(node)
+            and (node.get("text") or node.get("content-desc"))][:60]
+
+
 def find(label, *, prefix=False, enabled=None, scroll=None, package=None):
-    """Poll for a visible fresh node; optionally scroll along the outer margin."""
-    for _ in range(8):
+    """Poll a fresh UI tree and scroll within the real viewport only when necessary."""
+    root = None
+    previous_labels = None
+    alternate = False
+    for _ in range(12 if scroll else 8):
         root = hierarchy()
         if root is not None:
             matches = []
@@ -77,19 +138,23 @@ def find(label, *, prefix=False, enabled=None, scroll=None, package=None):
                     continue
                 if package and package not in node.get("package", ""):
                     continue
-                coords = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
-                if len(coords) == 4 and coords[2] > coords[0] and coords[3] > coords[1]:
+                coords = rectangle(node)
+                if coords:
                     matches.append((node.get("clickable") == "true", coords))
             if matches:
                 return max(matches, key=lambda match: match[0])[1]
-        if scroll == "down":
-            command("input", "swipe", "22", "1900", "22", "600", "400")
-        elif scroll == "up":
-            command("input", "swipe", "22", "600", "22", "1900", "400")
-        else:
-            time.sleep(.25)
-    raise AssertionError(f"Visible UI not found: {label!r} (enabled={enabled})")
-
+            if scroll:
+                labels = visible_labels(root)
+                if previous_labels == labels:
+                    alternate = not alternate
+                previous_labels = labels
+                points = scroll_points(root, scroll, alternate)
+                if points:
+                    command("input", "swipe", *map(str, points), "450")
+                    continue
+        time.sleep(.25)
+    raise AssertionError(f"Visible UI not found: {label!r} (enabled={enabled}); "
+                         f"visible labels={visible_labels(root)!r}")
 
 def click(label, *, prefix=False, scroll=None):
     l, t, r, b = find(label, prefix=prefix, enabled=True, scroll=scroll)
@@ -279,17 +344,76 @@ def saved_set_regressions():
     print("PASS: saved set field restore and cancelled/invalid mutations")
 
 
+CASES = {
+    "editor": editor_regressions,
+    "overlay": overlay_regressions,
+    "about": about_regression,
+    "saved-sets": saved_set_regressions,
+}
+
+
+def collect_failure(case, directory):
+    """Preserve current UI, a screenshot, and foreground evidence without masking the error."""
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        print(f"Cannot create failure diagnostics directory: {error}", flush=True)
+        return
+    try:
+        root = hierarchy()
+        if root is not None:
+            ET.ElementTree(root).write(directory / f"{case}.xml", encoding="utf-8", xml_declaration=True)
+    except Exception as error:
+        print(f"UI hierarchy collection failed: {error}", flush=True)
+    try:
+        data = subprocess.check_output(["adb", "-s", SERIAL, "exec-out", "screencap", "-p"], timeout=15)
+        (directory / f"{case}.png").write_bytes(data)
+    except Exception as error:
+        print(f"Screenshot collection failed: {error}", flush=True)
+    try:
+        (directory / f"{case}.txt").write_text(fixture.foreground_activity(), encoding="utf-8")
+    except Exception as error:
+        print(f"Foreground collection failed: {error}", flush=True)
+
+
 def main():
-    """No physical device or release app is ever modified by these tests."""
+    """Run selected independent scenarios, or every scenario on normal mandatory CI."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--case", choices=CASES, action="append",
+                        help="Run only the named scenario; may be repeated. Default: all.")
+    parser.add_argument("--list", action="store_true", help="List cases without contacting ADB.")
+    args = parser.parse_args()
+    if args.list:
+        print("\n".join(CASES))
+        return
     if not re.fullmatch(r"emulator-\d+", SERIAL) or command("getprop", "ro.kernel.qemu") != "1":
         raise SystemExit("Dedicated emulator required")
     command("run-as", PKG, "pwd")
     command("wm", "size", "1080x2400")
     command("wm", "density", "320")
-    for test in (editor_regressions, overlay_regressions, about_regression, saved_set_regressions):
+    # Disable OS animation consistently even when running a single case without
+    # capture_demo.py. Do not suppress app state transitions or UI assertions.
+    for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+        command("settings", "put", "global", setting, "0")
+    directory = Path(os.environ.get("RUNNER_TEMP", ".")) / "adb-diagnostics"
+    failed = []
+    for case in dict.fromkeys(args.case or CASES):
+        PROFILE.clear()
         started = time.monotonic()
-        test()
-        print(f"{test.__name__}: {time.monotonic()-started:.1f}s", flush=True)
+        print(f"START: {case}", flush=True)
+        try:
+            CASES[case]()
+        except Exception as error:
+            traceback.print_exc()
+            print(f"FAIL: {case}: {error}", flush=True)
+            failed.append(case)
+            collect_failure(case, directory)
+        finally:
+            print(f"TIMING {case}: {time.monotonic()-started:.1f}s; "
+                  + ", ".join(f"{key}={count} calls/{elapsed:.1f}s"
+                              for key, (count, elapsed) in PROFILE.items()), flush=True)
+    if failed:
+        raise SystemExit("ADB regression failed: " + ", ".join(failed))
 
 
 if __name__ == "__main__":

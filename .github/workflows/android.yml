@@ -232,8 +232,8 @@ jobs:
         run: adb install -g "$RUNNER_TEMP/apk/app-debug.apk"
       - name: Run ADB regression tests (no video)
         run: |
-          "$RUNNER_TEMP/demo-venv/bin/python" scripts/capture_demo.py --e2e-only
-          "$RUNNER_TEMP/demo-venv/bin/python" scripts/adb_additional_regression.py
+          "$RUNNER_TEMP/demo-venv/bin/python" -u scripts/capture_demo.py --e2e-only
+          "$RUNNER_TEMP/demo-venv/bin/python" -u scripts/adb_additional_regression.py
       - name: Collect ADB diagnostics
         if: always()
         run: adb logcat -d -v threadtime > "$RUNNER_TEMP/adb-logcat.log" || true
@@ -244,6 +244,7 @@ jobs:
           path: |
             ${{ runner.temp }}/emulator.log
             ${{ runner.temp }}/adb-logcat.log
+            ${{ runner.temp }}/adb-diagnostics/
           if-no-files-found: warn
       - name: Stop emulator
         if: always()

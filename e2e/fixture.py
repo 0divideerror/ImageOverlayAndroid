@@ -110,7 +110,7 @@ def read_preferences(name):
     return {node.attrib["name"]: node.attrib.get("value", node.text or "") for node in root}
 
 
-def report_state():
+def read_state():
     """Read independent persisted state and service evidence, including decoded set metadata."""
     prefs = read_preferences("overlay")
     sets = []
@@ -124,13 +124,18 @@ def report_state():
     source = subprocess.run(["adb", "-s", SERIAL, "shell", "run-as", PKG, "test", "-f", "files/fixture.png"],
                             timeout=30, capture_output=True).returncode == 0
     foreground = foreground_activity()
-    print(json.dumps(dict(foreground=foreground, uri=prefs.get("uri"), crop=[float(prefs.get(k, 0)) for k in ("left","top","right","bottom")],
+    return dict(foreground=foreground, uri=prefs.get("uri"), crop=[float(prefs.get(k, 0)) for k in ("left","top","right","bottom")],
                           cuts=prefs.get("pageCuts", ""), index=int(prefs.get("pageIndex", 0)),
                           overlap=int(prefs.get("pageOverlap", 0)), opacity=float(prefs.get("opacity", 1)),
                           touchThrough=prefs.get("pass", "false") == "true",
                           width=int(prefs["width"]) if "width" in prefs else None,
                           sets=sets, sourceExists=source, language=read_preferences("app_settings").get("language"),
-                          running="ServiceRecord" in adb("shell", "dumpsys", "activity", "services", f"{PKG}/{SERVICE}"))))
+                          running="ServiceRecord" in adb("shell", "dumpsys", "activity", "services", f"{PKG}/{SERVICE}"))
+
+
+def report_state():
+    """Serialize the same independently read state for existing E2E callers."""
+    print(json.dumps(read_state()))
 
 
 def main():
