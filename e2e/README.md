@@ -97,7 +97,8 @@ Each case starts with a freshly reset preview package and synthetic data. Fixtur
 | OVL-01/02/05/06 | Start/stop, permission denial, restart and touch-through persistence | Start actual service |
 | SET-01/02/03/04/05/06/07/08 | Create/rename/search/delete; update confirmation; restore after clear; unavailable original; duplicate-name/cancel handling | Create, rename/search, restore, missing source, delete one |
 | LOC-02 | Language change and persistence | — |
+| INFO-01, INFO-02 | Bilingual privacy and bundled license information; unchanged selection | — |
 
-There are **15 deterministic cases and 8 AI cases**. The ADB suite additionally exercises crop/page-divider dragging, overlay movement/page controls, rotation and the two toggles. The fixture uses debug-only private synthetic images rather than SAF for selected-image setup; actual SAF selection success, strict memory exhaustion, storage write failure, permission revocation races, multi-touch/visual fidelity and decoder exploit resistance are not proved by these cases. These are separate validation tasks. Unit tests and Lean cover state rules beyond E2E.
+There are **16 deterministic cases and 8 AI cases**. The ADB suite additionally exercises crop/page-divider dragging, overlay movement/page controls, rotation and the two toggles. The fixture uses debug-only private synthetic images rather than SAF for selected-image setup; actual SAF selection success, strict memory exhaustion, storage write failure, permission revocation races, multi-touch/visual fidelity and decoder exploit resistance are not proved by these cases. These are separate validation tasks. Unit tests and Lean cover state rules beyond E2E.
 
 Use npm test -- --grep 'SET-05' or npm run test:agent:api -- --grep 'SET-05' to target a specification ID, rather than spending API calls on the whole suite.

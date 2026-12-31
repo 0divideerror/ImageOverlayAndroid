@@ -103,4 +103,14 @@
     <string name="saving_set">Saving…</string>
     <string name="set_write_error">Could not save the change. Please try again.</string>
     <string name="open_set_action">Preview %1$s. %2$s. %3$s</string>
+    <string name="about_title">About ImageOverlay</string>
+    <string name="about_version">Version: %1$s</string>
+    <string name="about_privacy_title">Privacy and data handling</string>
+    <string name="about_privacy_body">This version does not request internet access. The app does not transmit images, image references, crops, page layouts, My Sets or display settings. It has no advertising, analytics, tracking, accounts or cloud sync.\n\nSettings are stored in private app storage on your device. Original images are never changed or deleted; temporary copies are made in private cache only for validation and decoding. Clearing app data or uninstalling removes settings and My Sets, not the original images.\n\nExternal file providers used to select images (including cloud storage) may communicate according to their own settings and policies.</string>
+    <string name="about_permissions_title">Why permissions are used</string>
+    <string name="about_permissions_body">Display over other apps: show your selected image.\nNotifications and foreground service: keep the overlay visible and provide controls to stop or operate it.\nRead access to selected images: display your images and restore My Sets. Broad storage access is not requested.</string>
+    <string name="about_license_title">License and terms</string>
+    <string name="about_license_summary">PolyForm Noncommercial 1.0.0 with ImageOverlay supplemental terms. Personal use and noncommercial modification and redistribution within the permitted scope are allowed. Selling the app, distributing ad-supported derivatives or other commercial use or distribution requires separate written permission.\n\nUse or depiction of the app in videos, streams and articles is permitted even if that content itself is monetized. This does not permit monetizing the app itself.\n\nThis is a summary. The authoritative English terms are below.</string>
+    <string name="about_license_full">Full license (authoritative English text)</string>
+    <string name="about_license_unavailable">Could not read the bundled license. Refer to the LICENSE from the official distribution.</string>
 </resources>

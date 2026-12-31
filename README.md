@@ -8,7 +8,7 @@ Android用のシンプルな画像オーバーレイアプリです。攻略メ�
 
 ![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.5.1-335E55)
+![Version](https://img.shields.io/badge/version-1.5.2-335E55)
 ![License](https://img.shields.io/badge/license-non--commercial-blue)
 
 ## デモ
@@ -30,7 +30,7 @@ Android用のシンプルな画像オーバーレイアプリです。攻略メ�
 
 - **マイセット** — 画像・トリミング・ページ分割（重なりと現在ページを含む）を名前付きで端末内に保存・復元。独立した一覧画面で検索、名前変更、更新、削除ができ、保存日時と画像プレビューも確認できます。元画像は永続コピー・削除しません（検査とデコードの間のみ専用キャッシュに一時コピーします）。
 
-通信権限やストレージ全体のアクセス権限は要求しません。画像や設定を外部に送信する機能はありません。
+通信権限やストレージ全体のアクセス権限は要求しません。画像や設定を外部に送信する機能はありません。アプリ下部の「アプリについて」でプライバシー、権限の用途、ライセンス全文をオフラインで確認できます。
 
 ## インストール
 
@@ -132,4 +132,4 @@ Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-
 - [画像入力のセキュリティレビュー](docs/security-review.md)
 - [依存関係監査・自動更新](docs/dependency-security.md)
 
-E2Eフレームワークのケース数：API不要の15ケース、手動のAI駆動8ケース。仕様ID付きの対応表は [e2e/README.md](e2e/README.md) を参照。
+E2Eフレームワークのケース数：API不要の16ケース、手動のAI駆動8ケース。仕様ID付きの対応表は [e2e/README.md](e2e/README.md) を参照。

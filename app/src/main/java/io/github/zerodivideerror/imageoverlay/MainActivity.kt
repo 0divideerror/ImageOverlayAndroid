@@ -165,6 +165,7 @@ class MainActivity : Activity() {
         body.addView(bottomOverlayToggle,spacing(-1,dp(56),16))
         body.addView(button(getString(R.string.reset_position),false) { state.geometry=null; refreshOverlay(); Toast.makeText(this,getString(R.string.position_reset),Toast.LENGTH_SHORT).show() },spacing(-1,dp(48),8))
         body.addView(label(getString(R.string.overlay_help),13),spacing(-1,-2,14))
+        body.addView(button(getString(R.string.about_title),false) { startActivity(Intent(this,AboutActivity::class.java)) },spacing(-1,dp(48),18))
         updatePreview()
     }
     /** Open the saved-set screen with the revision of the currently decoded selection. */

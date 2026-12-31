@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.zerodivideerror.imageoverlay"
         minSdk = 28
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.5.1"
+        versionCode = 11
+        versionName = "1.5.2"
     }
     signingConfigs {
         val signingPath = System.getenv("OVERLAY_KEYSTORE")
@@ -62,3 +62,17 @@ tasks.register<JacocoReport>("jacocoDebugUnitTestReport") {
         csv.required.set(true)
     }
 }
+
+
+// Ensure the APK always includes exactly the authoritative repository license.
+val verifyBundledLicense by tasks.registering {
+    val source = rootProject.file("LICENSE")
+    val bundled = layout.projectDirectory.file("src/main/assets/LICENSE")
+    inputs.files(source, bundled)
+    doLast {
+        check(source.readBytes().contentEquals(bundled.asFile.readBytes())) {
+            "Bundled LICENSE differs from the repository LICENSE."
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(verifyBundledLicense) }

@@ -8,7 +8,7 @@ A simple native Android image overlay app. Keep walkthroughs, instructions, chec
 
 ![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.5.1-335E55)
+![Version](https://img.shields.io/badge/version-1.5.2-335E55)
 ![License](https://img.shields.io/badge/license-non--commercial-blue)
 
 ## Demo
@@ -29,7 +29,7 @@ Screenshots and a screen recording from the Android emulator are being prepared.
 - **Saved settings** — Keep your selected image, crop, opacity, overlay position and size on your device.
 - **My Sets** — Save and restore named configurations with the image, crop, pagination, overlap and current page. Search, rename, update and delete saved sets in a dedicated screen, with saved dates and optional image previews. Original images are neither permanently copied nor deleted; a temporary private cache is used only between input validation and decoding.
 
-The app does not request network permissions or broad storage access, and does not transmit images or settings.
+The app does not request network permissions or broad storage access, and does not transmit images or settings. Open **About ImageOverlay** at the bottom of the editor to read the privacy notice, permission explanations and full license offline.
 
 ## Installation
 
@@ -130,7 +130,7 @@ Refer to the English LICENSE for the authoritative terms.
 
 In addition to the ADB tests, [e2e](https://github.com/e2e-inc/e2e) provides Android UI tests. Regular Android CI uses locator-driven tests on the same disposable emulator without an API key. Natural-language tests can use local OAuth or the opt-in **AI-driven Android E2E** GitHub workflow with an OpenAI API key stored in GitHub Secrets. The paid workflow runs only through manual dispatch or an explicit request on main; normal CI does not invoke paid models.
 
-There are 15 API-free and 8 AI-driven scenarios. See [e2e/README.md](e2e/README.md) for setup and the specification-to-test traceability matrix.
+There are 16 API-free and 8 AI-driven scenarios. See [e2e/README.md](e2e/README.md) for setup and the specification-to-test traceability matrix.
 
 ### Security
 

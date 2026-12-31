@@ -1,4 +1,4 @@
-# アーキテクチャ・データ設計（v1.5.1）
+# アーキテクチャ・データ設計（v1.5.2）
 
 機能の受入条件は [機能仕様書](specification.md) に定義。ここでは責務・データの所有者・設計上重要な制約を記述する。
 
@@ -9,6 +9,8 @@ flowchart TD
   Picker[Android document picker / provider] --> Main[MainActivity]
   Main --> Preview[CropPreview]
   Main --> Sets[MySetsActivity]
+  Main --> About[AboutActivity / bundled LICENSE]
+  About --> Lang
   Main --> State[OverlayState / SharedPreferences]
   Sets --> State
   Main --> Decoder[PageDecoder / image decoder]
@@ -28,6 +30,7 @@ flowchart TD
 |---|---|
 | MainActivity | 文書選択、編集画面、サービス制御、世代管理、プレビューの非同期ロード |
 | CropPreview | ソース座標とビュー座標の変換、枠・ページ境界・ズーム操作、描画 |
+| AboutActivity | バージョン、アプリ内言語のプライバシー・権限説明、同梱LICENSEの読み取り専用表示。画像データ・OverlayState・通信への依存なし |
 | MySetsActivity | 検索・名前変更・CRUD確認、選択画像検証、詳細時だけサムネイル取得 |
 | OverlayService | オーバーレイウィンドウとジェスチャー、現在ページ、起動・停止・通知 |
 | OverlayState | 選択、共通設定、保存セットの永続化、URI参照確認と解放要求 |

@@ -147,3 +147,35 @@ test('OVL-05 touch-through is opt-in and retains the default opacity across rest
   await toggle.tap();
   await waitState('touch-through disabled again', s => !s.touchThrough && s.opacity === 1);
 });
+
+/** INFO-01/02: Localized privacy information and the bundled terms are accessible without editing the selection. */
+test('INFO-01 INFO-02 about screen presents privacy and license offline in both languages', async ({ app, screen }) => {
+  seed();
+  await app.open();
+  await expect(screen.getByText('Image selected')).toBeVisible();
+  const before = state();
+  const about = screen.getByText('About ImageOverlay', { exact: true });
+  await screen.scrollUntilVisible(about, { direction: 'down' });
+  await about.tap();
+  await expect(screen.getByText('Privacy and data handling')).toBeVisible();
+  const terms = screen.getByText('License and terms', { exact: true });
+  await screen.scrollUntilVisible(terms, { direction: 'down' });
+  await expect(terms).toBeVisible();
+  const full = screen.getByText('Full license (authoritative English text)');
+  await screen.scrollUntilVisible(full, { direction: 'down' });
+  await expect(full).toBeVisible();
+  await app.back();
+  await screen.scrollUntilVisible(screen.getByLabel('Language / 言語: English'), { direction: 'up' });
+  await screen.getByLabel('Language / 言語: English').tap();
+  await screen.getByText('日本語').tap();
+  const japanese = screen.getByText('アプリについて', { exact: true });
+  await screen.scrollUntilVisible(japanese, { direction: 'down' });
+  await japanese.tap();
+  await expect(screen.getByText('プライバシー・データの取り扱い')).toBeVisible();
+  const japaneseTerms = screen.getByText('ライセンス・利用条件');
+  await screen.scrollUntilVisible(japaneseTerms, { direction: 'down' });
+  await expect(japaneseTerms).toBeVisible();
+  await app.back();
+  assert.deepEqual(editing(state()), editing(before));
+  assert.deepEqual(state().sets, before.sets);
+});
