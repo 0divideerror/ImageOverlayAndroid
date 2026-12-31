@@ -22,8 +22,11 @@ class OverlayService : Service() {
         @Volatile var running = false
             private set
         private val observers=java.util.concurrent.CopyOnWriteArraySet<()->Unit>()
+        /** Subscribe to service-running changes and immediately deliver the current state. */
         fun addRunningObserver(observer: ()->Unit) { observers.add(observer); observer() }
+        /** Remove a previously registered running-state observer. */
         fun removeRunningObserver(observer: ()->Unit) { observers.remove(observer) }
+        /** Update the shared running flag and notify registered observers. */
         private fun publishRunning(value: Boolean) {
             running=value
             for(observer in observers) observer()
@@ -46,11 +49,13 @@ class OverlayService : Service() {
     private val worker = java.util.concurrent.ThreadPoolExecutor(1,1,0L,java.util.concurrent.TimeUnit.MILLISECONDS,java.util.concurrent.LinkedBlockingQueue())
     private val main = Handler(Looper.getMainLooper())
     private val hideClose = Runnable { close?.visibility=View.GONE; navigation?.visibility=View.GONE }
+    /** Cancel the auto-hide timer and hide close and page navigation controls. */
     private fun hideCloseButton() {
         main.removeCallbacks(hideClose)
         close?.visibility=View.GONE
         navigation?.visibility=View.GONE
     }
+    /** Temporarily show available controls unless touch-through mode is active. */
     private fun showCloseButton() {
         if(state.passThrough) return
         main.removeCallbacks(hideClose)
@@ -59,6 +64,7 @@ class OverlayService : Service() {
         navigation?.visibility=if(state.pages.count>1) View.VISIBLE else View.GONE
         main.postDelayed(hideClose,2500L)
     }
+    /** Update the localized page indicator and disable navigation beyond the first or last page. */
     private fun updateNavigation(loading: Boolean) {
         val pages=state.pages
         pageLabel?.text=localizedText(R.string.page_position,pages.index+1,pages.count)+if(loading) "…" else ""
@@ -67,6 +73,7 @@ class OverlayService : Service() {
         nextPage?.isEnabled=pages.index<pages.count-1
         nextPage?.alpha=if(pages.index<pages.count-1) 1f else .4f
     }
+    /** Move by a bounded page offset, preserve the window anchor and preferred width, and decode the next page. */
     private fun turnPage(delta: Int) {
         if(state.passThrough || !running) return
         val old=state.pages
@@ -81,10 +88,12 @@ class OverlayService : Service() {
         showCloseButton()
         loadCurrentPage()
     }
+    /** Resolve a formatted service string using the current application language. */
     private fun localizedText(id: Int,vararg args: Any): String = AppLanguage.localized(this).getString(id,*args)
     private val languageListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
         if(key==AppLanguage.KEY) refreshLanguage()
     }
+    /** Refresh localized notification and control descriptions without restarting the service. */
     private fun refreshLanguage() {
         val manager=requireNotNull(getSystemService(NotificationManager::class.java))
         manager.createNotificationChannel(NotificationChannel(CHANNEL,localizedText(R.string.overlay_channel),NotificationManager.IMPORTANCE_LOW))
@@ -96,7 +105,9 @@ class OverlayService : Service() {
             manager.notify(ID,notification())
         }
     }
+    /** Return null because this foreground service does not expose a binding interface. */
     override fun onBind(intent: Intent?) = null
+    /** Initialize persisted settings, window management, and the app-language listener. */
     override fun onCreate() {
         super.onCreate()
         state = OverlayState(this)
@@ -104,6 +115,7 @@ class OverlayService : Service() {
         AppLanguage.preferences(this).registerOnSharedPreferenceChangeListener(languageListener)
         refreshLanguage()
     }
+    /** Enter the foreground, validate overlay access and selection, and handle show, stop, or touch-through requests. */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
             if (Build.VERSION.SDK_INT >= 34) startForeground(ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -115,8 +127,10 @@ class OverlayService : Service() {
         } catch (e: Exception) { fail(e) }
         return START_NOT_STICKY
     }
+    /** Snapshot the selection revision, crop, and page layout used to identify a decode request. */
     private fun currentRequest(): PageRequest? =
         state.selection?.let { PageRequest(it,state.crop,state.pages) }
+    /** Decode or revalidate a page asynchronously and reject stale results before updating the window. */
     private fun loadCurrentPage() {
         val request=currentRequest() ?: return
         val reuse=loadedRequest==request && bitmap!=null
@@ -149,13 +163,16 @@ class OverlayService : Service() {
         }
     }
 
+    /** Log an overlay error, report it to the user, and stop the service. */
     private fun fail(e: Throwable) {
         android.util.Log.e("ImageOverlay","Unable to show overlay",e)
         Toast.makeText(this, localizedText(R.string.overlay_error), Toast.LENGTH_LONG).show()
         stopSelf()
     }
+    /** Build an immutable service PendingIntent for a notification action. */
     private fun action(name: String, id: Int): PendingIntent =
         PendingIntent.getService(this,id,Intent(this,OverlayService::class.java).setAction(name),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    /** Build the ongoing notification with open-app, touch-mode, and close actions. */
     private fun notification(): Notification {
         val open = PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return Notification.Builder(this, CHANNEL)
@@ -165,6 +182,7 @@ class OverlayService : Service() {
             .addAction(Notification.Action.Builder(null,if(state.passThrough) localizedText(R.string.restore_touch) else localizedText(R.string.touch_through),action(TOGGLE,1)).build())
             .addAction(Notification.Action.Builder(null,localizedText(R.string.close),action(STOP,2)).build()).build()
     }
+    /** Return available screen dimensions in pixels, excluding system-bar and cutout insets on modern Android. */
     @Suppress("DEPRECATION")
     private fun screen(): Pair<Int,Int> {
         if(Build.VERSION.SDK_INT >= 30) {
@@ -176,6 +194,7 @@ class OverlayService : Service() {
         val point=Point(); wm.defaultDisplay.getSize(point)
         return point.x to point.y
     }
+    /** Create or update the overlay window, fitted geometry, bitmap, opacity, controls, and notification. */
     private fun applySettings(keepControls: Boolean=false) {
         val source=bitmap ?: return
         val aspect=source.width.toFloat()/source.height
@@ -205,6 +224,7 @@ class OverlayService : Service() {
                 }
                 visibility=View.GONE
             }
+            /** Create a page navigation control with a localized accessibility description. */
             fun control(text: String, description: String, action: ()->Unit)=TextView(this).apply {
                 this.text=text; textSize=20f; gravity=Gravity.CENTER; setTextColor(Color.WHITE)
                 contentDescription=description; setOnClickListener { action() }
@@ -241,6 +261,7 @@ class OverlayService : Service() {
         root?.let { wm.updateViewLayout(it,lp) }
         requireNotNull(getSystemService(NotificationManager::class.java)).notify(ID,notification())
     }
+    /** Set touch-through window flags and cap obscuring opacity according to Android's touch security limit. */
     private fun setMode() {
         val p=lp ?: return
         p.flags=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
@@ -251,6 +272,7 @@ class OverlayService : Service() {
             p.alpha=minOf(state.opacity,maxOpacity,.79f)
         } else p.alpha=1f
     }
+    /** Clamp the window position so controls remain reachable and optionally apply it to WindowManager. */
     private fun updateGeometry(g: Geometry, update: Boolean = true) {
         val p=lp ?: return
         val (w,h)=screen()
@@ -258,6 +280,7 @@ class OverlayService : Service() {
         p.x=c.x; p.y=c.y; p.width=c.width; p.height=c.height
         if(update) root?.let { try { wm.updateViewLayout(it,p) } catch(e: Exception) { fail(e) } }
     }
+    /** Persist the current overlay window's position and size. */
     private fun saveGeometry() { lp?.let { state.geometry=Geometry(it.x,it.y,it.width,it.height) } }
     inner class Gesture : View.OnTouchListener {
         private var oldX=0f; private var oldY=0f
@@ -268,7 +291,9 @@ class OverlayService : Service() {
         private var dragged=false
         private var downX=0f; private var downY=0f
         private val touchSlop=ViewConfiguration.get(this@OverlayService).scaledTouchSlop
+        /** Measure the Euclidean distance between the first two touch pointers. */
         private fun span(e:MotionEvent)=hypot(e.getX(1)-e.getX(0),e.getY(1)-e.getY(0))
+        /** Handle taps, dragging, and pinch resizing; persist final geometry and suppress accidental clicks after movement. */
         override fun onTouch(v:View,e:MotionEvent):Boolean {
             val p=lp ?: return false
             when(e.actionMasked) {
@@ -305,7 +330,9 @@ class OverlayService : Service() {
             return true
         }
     }
+    /** Refresh translated controls and refit the overlay after a configuration change. */
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); refreshLanguage(); if(root!=null) runCatching { applySettings() }.onFailure { fail(it) } }
+    /** Unregister listeners, stop decoding, detach the overlay window and bitmap, and remove the foreground notification. */
     override fun onDestroy() {
         AppLanguage.preferences(this).unregisterOnSharedPreferenceChangeListener(languageListener)
         publishRunning(false); generation++; job?.cancel(true); worker.shutdownNow(); hideCloseButton()

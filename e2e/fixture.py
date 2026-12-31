@@ -11,16 +11,19 @@ SERIAL = os.environ.get("ANDROID_SERIAL", "emulator-5554")
 
 
 def adb(*args, data=None):
+    """Run ADB against the explicitly selected emulator with a bounded timeout."""
     return subprocess.check_output(
         ["adb", "-s", SERIAL, *args], input=data, timeout=30
     ).decode().strip()
 
 
 def chunk(tag, data):
+    """Encode a PNG chunk with its length, type, data, and CRC."""
     return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
 
 
 def image():
+    """Generate a deterministic synthetic portrait PNG for UI tests."""
     width, height = 300, 900
     colors = [(230, 240, 232), (36, 94, 80), (250, 230, 180)]
     raw = b"".join(b"\0" + bytes(colors[(y // 100) % 3]) * width for y in range(height))
@@ -30,6 +33,7 @@ def image():
 
 
 def main():
+    """Validate the target emulator and preview package; optionally reset and seed synthetic data."""
     if not re.fullmatch(r"emulator-\d+", SERIAL) or adb("shell", "getprop", "ro.kernel.qemu") != "1":
         raise SystemExit("Refusing to reset anything except a dedicated Android emulator")
     # run-as must succeed before any reset: never touch the release application.

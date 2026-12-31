@@ -18,6 +18,7 @@ class MainActivity : Activity() {
     private lateinit var permissionHelp: Button
     private lateinit var status: TextView
     private var statusMessage=R.string.no_selection
+    /** Store and display a localized status resource so observer callbacks can distinguish transitions. */
     private fun setStatus(message: Int) { statusMessage=message; status.setText(message) }
     private lateinit var clearImage: ImageButton
     private lateinit var resetCrop: ImageButton
@@ -57,8 +58,10 @@ class MainActivity : Activity() {
     private val warningYellow=0xFFF2D58C.toInt()
     private val warningInk=0xFF543A08.toInt()
 
+    /** Apply the persisted app locale before Android inflates activity resources. */
     override fun attachBaseContext(base: android.content.Context) { super.attachBaseContext(AppLanguage.localized(base)) }
 
+    /** Build the editor screen, wire controls, and restore any pending overlay request. */
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         state=OverlayState(this)
@@ -164,6 +167,7 @@ class MainActivity : Activity() {
         body.addView(label(getString(R.string.overlay_help),13),spacing(-1,-2,14))
         updatePreview()
     }
+    /** Open the saved-set screen with the revision of the currently decoded selection. */
     private fun showMySets() {
         cancelSavedSetLoad()
         @Suppress("DEPRECATION")
@@ -174,6 +178,7 @@ class MainActivity : Activity() {
     private var requestedSetName: String?=null
     private var savedSetJob: java.util.concurrent.Future<*>?=null
     private var savedSetGeneration=0
+    /** Invalidate outstanding set-loading callbacks, cancel their work, and purge queued tasks. */
     private fun cancelSavedSetLoad() {
         savedSetGeneration++
         savedSetJob?.cancel(true); savedSetJob=null
@@ -205,6 +210,7 @@ class MainActivity : Activity() {
             }
         }
     }
+    /** Accept a decoded set only if its generation, selection, and record are still current; otherwise dispose of the result. */
     private fun completeSavedSetLoad(token: Int,previous: ImageSelection?,set: SavedSet,result: Result<Bitmap>) {
         if(isDestroyed || isFinishing || token!=savedSetGeneration) {
             result.getOrNull()?.recycle(); return
@@ -235,6 +241,7 @@ class MainActivity : Activity() {
             recoverPreviousPreview()
         }
     }
+    /** Keep or reload the previous selection after a saved-set load fails. */
     private fun recoverPreviousPreview() {
         if(state.uri==null) {
             if(bitmap!=null || bitmapSelection!=null) discardPreview()
@@ -242,11 +249,13 @@ class MainActivity : Activity() {
         }
         if(bitmap==null || bitmapSelection!=state.selection) loadPreview()
     }
+    /** Map a stable language choice to its localized display label. */
     private fun languageName(choice: LanguageChoice): String = getString(when(choice) {
         LanguageChoice.SYSTEM -> R.string.language_system
         LanguageChoice.JAPANESE -> R.string.language_japanese
         LanguageChoice.ENGLISH -> R.string.language_english
     })
+    /** Show language choices and recreate the activity if the persisted choice changes. */
     private fun chooseLanguage() {
         val choices=LanguageChoice.entries
         android.app.AlertDialog.Builder(this)
@@ -262,6 +271,7 @@ class MainActivity : Activity() {
             .setNegativeButton(android.R.string.cancel,null)
             .show()
     }
+    /** Refresh shared settings and permissions, then restore a requested set or reload the current source. */
     override fun onResume() {
         super.onResume()
         if(!::state.isInitialized) return
@@ -286,7 +296,9 @@ class MainActivity : Activity() {
             loadPreview()
         }
     }
+    /** Preserve the pending overlay-show request across activity recreation. */
     override fun onSaveInstanceState(outState:Bundle) { outState.putBoolean("pendingShow",pendingShow); super.onSaveInstanceState(outState) }
+    /** Launch the system document picker with persistable read access to images. */
     private fun pick() {
         cancelSavedSetLoad()
         @Suppress("DEPRECATION")
@@ -295,6 +307,7 @@ class MainActivity : Activity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         },100) } catch(e: Exception) { setStatus(R.string.picker_error) }
     }
+    /** Process the selected document, saved-set result, or overlay permission result. */
     @Deprecated("Activity result API")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
@@ -315,6 +328,7 @@ class MainActivity : Activity() {
             if(!Settings.canDrawOverlays(this)) { pendingShow=false; updateOverlayToggle(); setStatus(R.string.permission_denied) }
         }
     }
+    /** Stop a running or pending overlay, or request a new one. */
     private fun toggleOverlay() {
         if(OverlayService.running || pendingShow || startRequested) {
             pendingShow=false; startRequested=false
@@ -323,6 +337,7 @@ class MainActivity : Activity() {
             updateOverlayToggle()
         } else requestShow()
     }
+    /** Synchronize both show/stop buttons with the running, pending, and selected-image states. */
     private fun updateOverlayToggle() {
         if(!::overlayToggle.isInitialized || !::bottomOverlayToggle.isInitialized) return
         val active=OverlayService.running || pendingShow || startRequested
@@ -342,6 +357,7 @@ class MainActivity : Activity() {
             else if(statusMessage==R.string.overlay_running || statusMessage==R.string.overlay_starting) setStatus(R.string.overlay_stopped)
         }
     }
+    /** Verify selection readiness and overlay permission before starting the service. */
     private fun requestShow() {
         if(state.uri==null) { pick(); return }
         if(bitmapSelection!=state.selection || loadingSelection!=null) {
@@ -361,6 +377,7 @@ class MainActivity : Activity() {
         requestNotifications()
         showService()
     }
+    /** Request notification permission once on Android 13 or later when needed. */
     private fun requestNotifications() {
         if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED &&
             !getPreferences(MODE_PRIVATE).getBoolean("notificationAsked",false)) {
@@ -368,6 +385,7 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),200)
         }
     }
+    /** Start or refresh the foreground overlay service and recover the button state if startup fails. */
     private fun showService() {
         try {
             startRequested=true
@@ -376,7 +394,9 @@ class MainActivity : Activity() {
             setStatus(R.string.overlay_starting)
         } catch(e:Exception) { startRequested=false; updateOverlayToggle(); Toast.makeText(this,getString(R.string.start_error),Toast.LENGTH_LONG).show() }
     }
+    /** Refresh an already running overlay only while overlay permission is available. */
     private fun refreshOverlay() { if(OverlayService.running && Settings.canDrawOverlays(this)) showService() }
+    /** Invalidate queued preview work and detach references to the previous image before redrawing. */
     private fun discardPreview() {
         cancelSavedSetLoad()
         generation++
@@ -386,6 +406,7 @@ class MainActivity : Activity() {
         bitmap=null
         updatePreview()
     }
+    /** Stop the overlay, clear the current image reference, and display the supplied status message. */
     private fun clearSelection(message: Int) {
         pendingShow=false; startRequested=false
         stopService(Intent(this,OverlayService::class.java))
@@ -393,6 +414,7 @@ class MainActivity : Activity() {
         discardPreview()
         setStatus(message)
     }
+    /** Decode the current image off the UI thread, or recheck access when the existing bitmap can be reused. */
     private fun loadPreview() {
         val selection=state.selection ?: return
         if(loadingSelection==selection) return
@@ -415,6 +437,7 @@ class MainActivity : Activity() {
             }
         }
     }
+    /** Handle a current preview result, discard stale bitmaps, and distinguish memory exhaustion from missing images. */
     private fun completePreviewLoad(ticket: Int,selection: ImageSelection,result: Result<Bitmap?>) {
         if(ticket!=generation || isDestroyed) { result.getOrNull()?.recycle(); return }
         job=null; loadingSelection=null
@@ -445,6 +468,7 @@ class MainActivity : Activity() {
             } else clearSelection(R.string.image_missing)
         }
     }
+    /** Cancel obsolete tile work and decode the requested zoomed region on a dedicated worker. */
     private fun requestPreviewRegion(region: PreviewRegion?) {
         val ticket=++tileGeneration
         tileJob?.cancel(true); tileWorker.purge(); tileJob=null
@@ -468,6 +492,7 @@ class MainActivity : Activity() {
             }
         }
     }
+    /** Update zoom text and enable only controls valid for the current viewport and image. */
     private fun updateZoomControls() {
         if(!::zoomValue.isInitialized) return
         zoomValue.text=getString(R.string.zoom_percent,(previewZoom*100).toInt())
@@ -476,6 +501,7 @@ class MainActivity : Activity() {
         zoomReset.isEnabled=zoomMinus.isEnabled
         for(b in listOf(zoomMinus,zoomPlus,zoomReset)) b.alpha=if(b.isEnabled) 1f else .45f
     }
+    /** Rebuild evenly spaced pages at the requested count while preserving the overlap percentage. */
     private fun changePageCount(delta: Int) {
         if(state.uri==null) return
         val previous=state.pages
@@ -483,6 +509,7 @@ class MainActivity : Activity() {
         updatePreview()
         refreshOverlay()
     }
+    /** Render the preview and synchronize editing controls with persisted overlay settings. */
     private fun updatePreview() {
         opacityValue.text=getString(R.string.percent,(state.opacity*100).toInt())
         val layout=state.pages
@@ -503,18 +530,26 @@ class MainActivity : Activity() {
         resetCrop.alpha=if(resetCrop.isEnabled) 1f else .45f
         updateOverlayToggle()
     }
+    /** Adapt SeekBar callbacks into user-only value changes and a separate finalization callback. */
     private fun onSeek(change:(Int)->Unit,stop:()->Unit)=object:SeekBar.OnSeekBarChangeListener {
+        /** Forward user-generated slider changes; ignore programmatic synchronization. */
         override fun onProgressChanged(s:SeekBar,p:Int,fromUser:Boolean) { if(fromUser) change(p) }
+        /** No initialization is required before a slider drag. */
         override fun onStartTrackingTouch(s:SeekBar) {}
+        /** Finalize the user change when slider tracking ends. */
         override fun onStopTrackingTouch(s:SeekBar) { stop() }
     }
+    /** Create a themed text label using the requested size and emphasis. */
     private fun label(t:String,size:Int,bold:Boolean=false)=TextView(this).apply { text=t; textSize=size.toFloat(); setTextColor(ink); if(bold) setTypeface(null,Typeface.BOLD) }
+    /** Create a solid rounded background with a density-independent corner radius. */
     private fun rounded(color:Int,r:Int)=GradientDrawable().apply { setColor(color); cornerRadius=dp(r).toFloat() }
+    /** Create a themed action button and bind the supplied click callback. */
     private fun button(t:String,primary:Boolean,action:()->Unit)=Button(this).apply {
         text=t; isAllCaps=false; textSize=16f; setTextColor(if(primary) Color.WHITE else green)
         background=rounded(if(primary) green else 0xFFE4EBE4.toInt(),12)
         setOnClickListener { action() }
     }
+    /** Create a destructive/reset icon button with a localized accessibility label. */
     private fun warningIcon(drawable:Int,description:Int,action:()->Unit)=ImageButton(this).apply {
         background=rounded(warningYellow,12)
         setImageResource(drawable)
@@ -525,6 +560,7 @@ class MainActivity : Activity() {
         tooltipText=contentDescription
         setOnClickListener { action() }
     }
+    /** Create row layout parameters with a density-independent top margin. */
     private fun spacing(w:Int,h:Int,top:Int)=LinearLayout.LayoutParams(w,h).apply { topMargin=dp(top) }
     private val selectionListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if(key=="pageIndex" && ::preview.isInitialized) updatePreview()
@@ -534,17 +570,20 @@ class MainActivity : Activity() {
             setStatus(R.string.image_unavailable)
         }
     }
+    /** Register service and selection observers while the activity is visible. */
     override fun onStart() {
         super.onStart()
         OverlayService.addRunningObserver(overlayObserver)
         getSharedPreferences("overlay",MODE_PRIVATE).registerOnSharedPreferenceChangeListener(selectionListener)
     }
+    /** Cancel set loading and unregister observers to avoid retaining the stopped activity. */
     override fun onStop() {
         cancelSavedSetLoad()
         OverlayService.removeRunningObserver(overlayObserver)
         getSharedPreferences("overlay",MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(selectionListener)
         super.onStop()
     }
+    /** Invalidate asynchronous image work, shut down both executors, and detach the preview. */
     override fun onDestroy() {
         cancelSavedSetLoad()
         generation++; job?.cancel(true); worker.shutdownNow()

@@ -42,6 +42,7 @@ class CropPreview(context: Context) : View(context) {
         contentDescription=context.getString(R.string.crop_preview)
         isClickable=true
     }
+    /** Bind the image and normalized edits; reset the viewport only when the source bitmap changes. */
     fun setImage(source: Bitmap?, current: Crop, alpha: Float, layout: PageLayout=PageLayout.even(1), canPick: Boolean=false) {
         emptySelectionEnabled=canPick && source==null
         contentDescription=context.getString(if(emptySelectionEnabled) R.string.pick_preview else R.string.crop_preview)
@@ -55,10 +56,12 @@ class CropPreview(context: Context) : View(context) {
         opacity=alpha.coerceIn(.1f,1f)
         invalidate()
     }
+    /** Zoom around the preview center and request a sharper tile for the resulting viewport. */
     fun zoomBy(factor: Float) {
         viewportGesture(factor,width/2f,height/2f,width/2f,height/2f)
         requestVisibleTile()
     }
+    /** Restore fit-to-view scale and pan, discard the tile, and notify viewport listeners. */
     fun resetZoom() {
         transform=PreviewTransform()
         tile=null
@@ -66,10 +69,12 @@ class CropPreview(context: Context) : View(context) {
         onViewportChanged(null)
         invalidate()
     }
+    /** Replace the optional high-resolution region and schedule a redraw. */
     fun setTile(region: DecodedRegion?) {
         tile=region
         invalidate()
     }
+    /** Request the visible source region when zoomed in; clear the tile at fit scale. */
     private fun requestVisibleTile() {
         if(transform.zoom<=1.01f || !layoutImage()) {
             tile=null; onViewportChanged(null); invalidate(); return
@@ -77,6 +82,7 @@ class CropPreview(context: Context) : View(context) {
         onViewportChanged(PreviewRegion.visible(image.left,image.top,image.width(),image.height(),
             width.toFloat(),height.toFloat()))
     }
+    /** Apply a scale and pan around the gesture anchor in view coordinates. */
     private fun viewportGesture(factor: Float,fromX: Float,fromY: Float,toX: Float,toY: Float) {
         if(!layoutImage()) return
         val pad=dp(18).toFloat()
@@ -85,6 +91,7 @@ class CropPreview(context: Context) : View(context) {
         onZoomChanged(transform.zoom)
         invalidate()
     }
+    /** Calculate fitted image and crop-frame rectangles; return false for unavailable images or insufficient view size. */
     private fun layoutImage(): Boolean {
         val source=bitmap ?: return false
         if(source.isRecycled || width<=dp(36) || height<=dp(36)) return false
@@ -102,7 +109,9 @@ class CropPreview(context: Context) : View(context) {
                   image.right-crop.right*w,image.bottom-crop.bottom*h)
         return !image.isEmpty
     }
+    /** Convert density-independent dimensions to physical pixels. */
     private fun dp(n:Int)=context.dp(n)
+    /** Draw the source, overlay shading, crop handles, page dividers, and any decoded detail tile. */
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if(!layoutImage()) {
@@ -188,11 +197,13 @@ class CropPreview(context: Context) : View(context) {
             paint.color=Color.WHITE; canvas.drawCircle(x,y,dp(5).toFloat(),paint)
         }
     }
+    /** Return the horizontal midpoint of the visible crop for divider hit testing. */
     private fun visibleDividerX(): Float {
         val l=frame.left.coerceAtLeast(0f)
         val r=frame.right.coerceAtMost(width.toFloat())
         return if(r>=l) (l+r)/2f else frame.centerX()
     }
+    /** Resolve the touched crop edge, corner, or interior using a bounded hit tolerance. */
     private fun pickHandle(x:Float,y:Float): CropHandle? {
         val slop=dp(22).toFloat()
         if(x<frame.left-slop || x>frame.right+slop || y<frame.top-slop || y>frame.bottom+slop) return null
@@ -215,6 +226,7 @@ class CropPreview(context: Context) : View(context) {
             else -> null
         }
     }
+    /** Handle crop and divider edits, pan and pinch gestures; cancel tentative edits when a multi-touch gesture takes over. */
     override fun onTouchEvent(event:MotionEvent):Boolean {
         if(bitmap==null) return if(emptySelectionEnabled) super.onTouchEvent(event) else false
         when(event.actionMasked) {
@@ -287,5 +299,6 @@ class CropPreview(context: Context) : View(context) {
             else -> return true
         }
     }
+    /** Dispatch the standard accessibility click callback after a completed gesture. */
     override fun performClick():Boolean { super.performClick(); return true }
 }

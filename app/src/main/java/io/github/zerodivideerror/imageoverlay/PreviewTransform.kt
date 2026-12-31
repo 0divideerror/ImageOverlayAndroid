@@ -8,11 +8,13 @@ import kotlin.math.floor
  * underlying normalized crop or page boundaries.
  */
 data class PreviewTransform(val zoom: Float=1f, val x: Float=0f, val y: Float=0f) {
+    /** Clamp the viewport offset so panning cannot expose areas past the scaled image edges. */
     fun constrained(baseW: Float,baseH: Float,viewW: Float,viewH: Float): PreviewTransform {
         val maxX=((baseW*zoom-viewW)/2).coerceAtLeast(0f)
         val maxY=((baseH*zoom-viewH)/2).coerceAtLeast(0f)
         return copy(x=x.coerceIn(-maxX,maxX),y=y.coerceIn(-maxY,maxY))
     }
+    /** Scale around the gesture anchor and translate within the available viewport; ignore invalid scale factors. */
     fun gesture(factor: Float,fromX: Float,fromY: Float,toX: Float,toY: Float,
                 baseW: Float,baseH: Float,viewW: Float,viewH: Float): PreviewTransform {
         if(!factor.isFinite() || factor<=0f) return this
@@ -25,6 +27,7 @@ data class PreviewTransform(val zoom: Float=1f, val x: Float=0f, val y: Float=0f
 }
 
 data class PreviewRegion(val left: Float,val top: Float,val right: Float,val bottom: Float) {
+    /** Convert this normalized viewport region into a positive pixel rectangle using outward rounding. */
     fun bounds(w: Int,h: Int): IntArray {
         require(w>0 && h>0)
         val l=floor(left.toDouble()*w).toInt().coerceIn(0,w-1)
@@ -34,8 +37,10 @@ data class PreviewRegion(val left: Float,val top: Float,val right: Float,val bot
         return intArrayOf(l,t,r,b)
     }
     companion object {
+        /** Normalize a source-pixel rectangle using the original image dimensions. */
         fun fromBounds(b: IntArray,w: Int,h: Int): PreviewRegion =
             PreviewRegion(b[0].toFloat()/w,b[1].toFloat()/h,b[2].toFloat()/w,b[3].toFloat()/h)
+        /** Compute the visible normalized source region with twelve percent overscan to reduce blur during panning. */
         fun visible(imageLeft: Float,imageTop: Float,imageW: Float,imageH: Float,
                     viewW: Float,viewH: Float): PreviewRegion {
             // Overscan reduces visible blur when the user starts the next pan.

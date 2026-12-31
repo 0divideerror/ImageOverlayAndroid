@@ -46,8 +46,10 @@ class MySetsActivity : Activity() {
     private val green=0xFF335E55.toInt()
     private val outline=0xFFD6DFD8.toInt()
     private val bg=0xFFF6F7F3.toInt()
+    /** Apply the app locale before resolving saved-set screen resources. */
     override fun attachBaseContext(base: Context) { super.attachBaseContext(AppLanguage.localized(base)) }
 
+    /** Build the searchable saved-set screen and restore the search query after recreation. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         state=OverlayState(this)
@@ -91,18 +93,26 @@ class MySetsActivity : Activity() {
         list.adapter=adapter
         body.addView(list,LinearLayout.LayoutParams(-1,0,1f))
         search.addTextChangedListener(object: TextWatcher {
+            /** No work is needed before the search field changes. */
             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+            /** Refresh the list whenever the search query changes. */
             override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { refresh() }
+            /** No additional work is needed after refreshing the search results. */
             override fun afterTextChanged(s:Editable?) {}
         })
         setContentView(body)
         body.requestFocus()
         refresh()
     }
+    /** Refresh the list when returning to the saved-set screen. */
     override fun onResume() { super.onResume(); if(::adapter.isInitialized) refresh() }
+    /** Preserve the search query across activity recreation. */
     override fun onSaveInstanceState(out: Bundle) { out.putString("search",search.text.toString()); super.onSaveInstanceState(out) }
+    /** Check that the current selection revision matches the editor's validated image revision. */
     private fun hasCurrentImage() = state.selection?.let { it.revision==intent.getLongExtra(EXTRA_EDIT_REVISION,-1L) }==true
+    /** Allow creating or updating a set only while the image is current and no save is in flight. */
     private fun canSave() = !saving && hasCurrentImage()
+    /** Filter and sort saved sets, update empty-state messaging, and synchronize save availability. */
     private fun refresh() {
         val all=state.savedSets
         adapter.items=findSavedSets(all,search.text.toString())
@@ -113,13 +123,16 @@ class MySetsActivity : Activity() {
         save.setText(if(saving) R.string.saving_set else R.string.save_current_set)
         save.isEnabled=canSave(); save.alpha=if(save.isEnabled) 1f else .45f
     }
+    /** Create a themed text label with optional bold emphasis. */
     private fun label(value:String,size:Int,bold:Boolean=false)=TextView(this).apply {
         text=value; textSize=size.toFloat(); setTextColor(ink)
         if(bold) setTypeface(null,Typeface.BOLD)
     }
+    /** Create a rounded background with the requested fill and border. */
     private fun rounded(fill:Int,stroke:Int,radius:Int)=GradientDrawable().apply {
         setColor(fill); setStroke(dp(1),stroke); cornerRadius=dp(radius).toFloat()
     }
+    /** Create an accessible, themed icon action with a tooltip and click handler. */
     private fun icon(drawable:Int,description:String,tint:Int,action:()->Unit)=ImageButton(this).apply {
         setImageResource(drawable); setColorFilter(tint); scaleType=ImageView.ScaleType.FIT_CENTER
         background=rounded(bg,outline,10)
@@ -127,19 +140,25 @@ class MySetsActivity : Activity() {
         contentDescription=description; tooltipText=description
         setOnClickListener { action() }
     }
+    /** Format the saved timestamp in the app locale, or display the unknown-date label for legacy records. */
     private fun dateLabel(set: SavedSet): String {
         val date=set.savedAtMillis?.let {
             DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT,resources.configuration.locales[0]).format(Date(it))
         } ?: getString(R.string.date_unknown)
         return getString(R.string.saved_at,date)
     }
+    /** Format the page count using the localized plural or the unsplit-image label. */
     private fun pageLabel(set: SavedSet)=if(set.pages.count==1) getString(R.string.no_pages)
         else resources.getQuantityString(R.plurals.page_count,set.pages.count,set.pages.count)
     private inner class SetsAdapter: BaseAdapter() {
         var items: List<SavedSet> = emptyList()
+        /** Return the number of currently filtered saved sets. */
         override fun getCount()=items.size
+        /** Return the saved-set record at the supplied adapter position. */
         override fun getItem(position:Int)=items[position]
+        /** Use the current adapter position as the row ID. */
         override fun getItemId(position:Int)=position.toLong()
+        /** Build the saved-set card with independent preview, rename, update, and delete actions. */
         override fun getView(position:Int,convertView:View?,parent:ViewGroup): View {
             val set=getItem(position)
             return LinearLayout(this@MySetsActivity).apply {
@@ -182,12 +201,15 @@ class MySetsActivity : Activity() {
             }
         }
     }
+    /** Replace the active dialog and invoke its cleanup callback on dismissal. */
     private fun showDialog(dialog: AlertDialog, afterDismiss:()->Unit={}) {
         activeDialog?.dismiss(); activeDialog=dialog
         dialog.setOnDismissListener { afterDismiss(); if(activeDialog===dialog) activeDialog=null }
         dialog.show()
     }
+    /** Display a short localized status message. */
     private fun toast(message:Int)=Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
+    /** Prompt for a new or renamed set name, validating empty names and duplicate names before saving. */
     private fun nameDialog(set: SavedSet?) {
         val field=EditText(this).apply {
             hint=getString(R.string.set_name); isSingleLine=true
@@ -219,6 +241,7 @@ class MySetsActivity : Activity() {
             }
         }
     }
+    /** Validate the current selection and expected record, then check image readability off the UI thread. */
     private fun saveSet(name:String,update:Boolean): Boolean {
         val selected=state.selection
         if(!canSave() || selected==null) { toast(R.string.set_save_error); return false }
@@ -235,6 +258,7 @@ class MySetsActivity : Activity() {
         }
         return true
     }
+    /** Commit the set only if the image is readable and the captured selection and record are unchanged. */
     private fun completeSave(name:String,update:Boolean,selected:ImageSelection,original:SavedSet?,readable:Boolean) {
         if(isDestroyed || isFinishing) return
         saving=false; saveJob=null
@@ -244,6 +268,7 @@ class MySetsActivity : Activity() {
         toast(if(ok) R.string.set_saved else if(!readable) R.string.set_image_unavailable else R.string.set_save_error)
         refresh()
     }
+    /** Confirm replacing the saved editing state, distinguishing same-image updates from source replacement. */
     private fun confirmUpdate(set:SavedSet) {
         if(!canSave()) return
         val message=if(state.uri==set.uri) R.string.confirm_update_set else R.string.confirm_replace_set
@@ -252,11 +277,13 @@ class MySetsActivity : Activity() {
             .setNegativeButton(android.R.string.cancel,null)
             .setPositiveButton(R.string.update_set) { _,_ -> saveSet(set.name,true) }.create())
     }
+    /** Confirm deletion of a saved reference without deleting the source image. */
     private fun confirmDelete(set:SavedSet) {
         showDialog(AlertDialog.Builder(this).setMessage(getString(R.string.confirm_delete_set,set.name))
             .setNegativeButton(android.R.string.cancel,null)
             .setPositiveButton(R.string.delete_set) { _,_ -> if(!state.deleteSet(set.name)) toast(R.string.set_write_error); refresh() }.create())
     }
+    /** Show a single set's lazily decoded thumbnail and metadata; enable loading only after successful decoding. */
     private fun detail(set: SavedSet) {
         val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(24),0,dp(24),dp(8)) }
         val preview=ImageView(this).apply {
@@ -297,6 +324,7 @@ class MySetsActivity : Activity() {
             }
         }
     }
+    /** Dismiss the detail dialog, cancel saving, and shut down thumbnail and save workers. */
     override fun onDestroy() {
         activeDialog?.dismiss()
         saveJob?.cancel(true); saveWorker.shutdownNow()

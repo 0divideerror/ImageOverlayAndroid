@@ -18,19 +18,24 @@ if not E2E_ONLY:
     OUT.mkdir(parents=True, exist_ok=True)
 
 def adb(*args, data=None):
+    """Run an ADB command, returning stdout bytes and propagating failures."""
     return subprocess.run(["adb", *args], input=data, check=True,
                           stdout=subprocess.PIPE).stdout
 
 def shell(command, data=None):
+    """Execute a command on the selected emulator with optional stdin data."""
     return adb("shell", command, data=data)
 
 def tap(x, y):
+    """Tap the rounded screen coordinates."""
     shell(f"input tap {round(x)} {round(y)}")
 
 def swipe(x, y, x2, y2):
+    """Swipe between screen coordinates at a fixed duration."""
     shell(f"input swipe {round(x)} {round(y)} {round(x2)} {round(y2)} 850")
 
 def bounds(attr, value, prefix=False):
+    """Poll the accessibility hierarchy for the matching attribute and return its screen bounds."""
     for _ in range(6):
         shell("uiautomator dump /sdcard/window.xml")
         root = ET.fromstring(shell("cat /sdcard/window.xml"))
@@ -41,6 +46,7 @@ def bounds(attr, value, prefix=False):
     raise RuntimeError(f"UI element not found: {value}")
 
 def toggle_bounds(name, text, enabled=True):
+    """Wait for the named overlay toggle to have the expected text and enabled state."""
     for _ in range(10):
         shell("uiautomator dump /sdcard/window.xml")
         root = ET.fromstring(shell("cat /sdcard/window.xml"))
@@ -52,26 +58,32 @@ def toggle_bounds(name, text, enabled=True):
     raise AssertionError(f"{name} toggle did not show {text} (enabled={enabled})")
 
 def tap_bounds(rect):
+    """Tap the center of a UI rectangle."""
     l,t,r,b=rect
     tap((l+r)/2,(t+b)/2)
 
 def scroll_bottom():
+    """Scroll the editor toward its bottom controls."""
     for _ in range(4):
         swipe(24,1250,24,350)
 
 def scroll_top():
+    """Scroll the editor back toward its header."""
     for _ in range(4):
         swipe(24,350,24,1250)
 
 def press(text):
+    """Locate and tap a control by its visible text."""
     l, t, r, b = bounds("text", text)
     tap((l+r)/2, (t+b)/2)
 
 def pref_values():
+    """Read persisted debug-app overlay settings from the emulator."""
     root = ET.fromstring(shell(f"run-as {PKG} cat shared_prefs/overlay.xml"))
     return {e.get("name"): e.get("value", e.text) for e in root}
 
 def screenshot(name):
+    """Capture and validate an emulator screenshot unless running tests only."""
     if E2E_ONLY: return
     data = adb("exec-out", "screencap", "-p")
     image = Image.open(io.BytesIO(data))
@@ -80,11 +92,13 @@ def screenshot(name):
     (OUT / name).write_bytes(data)
 
 def demo_image(tall=True):
+    """Generate a synthetic reference card as PNG bytes, optionally with additional rows."""
     image = Image.new("RGB", (900, 2000 if tall else 720), "#f8faf7")
     d = ImageDraw.Draw(image)
     regular = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
     bold = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
     def font(size, heavy=False):
+        """Load the regular or bold font used by the synthetic card."""
         return ImageFont.truetype(bold if heavy else regular, size)
     d.rectangle((0, 0, 900, 120), fill="#335e55")
     d.text((45, 32), "REFERENCE CARD", font=font(42, True), fill="white")
@@ -199,6 +213,7 @@ assert (OUT/"demo.mp4").stat().st_size > 10000
 
 # Regression smoke tests on the real Android app, after recording the public demo.
 def seed_selection():
+    """Restart the preview app with a fresh sample image and persisted selection."""
     shell(f"am force-stop {PKG}")
     shell(f"""run-as {PKG} sh -c 'cat > files/demo.png'""", demo_image(False))
     shell(f"""run-as {PKG} sh -c 'cat > shared_prefs/overlay.xml'""", prefs.encode())
@@ -206,6 +221,7 @@ def seed_selection():
     bounds("text", "画像を選択しました")
 
 def assert_no_selection():
+    """Check that the cleared selection is reflected in the main screen."""
     for _ in range(10):
         if "uri" not in pref_values():
             return

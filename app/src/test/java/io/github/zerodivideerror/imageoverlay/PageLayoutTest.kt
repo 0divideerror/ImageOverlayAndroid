@@ -4,11 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PageLayoutTest {
-    @Test fun defaultPageMatchesCrop() {
+    /** Verify that the default single page matches the entire crop. */
+    @Test
+    fun `the default single page matches the entire crop`() {
         val crop=Crop(.1f,.2f,.3f,.1f)
         assertArrayEquals(crop.bounds(1000,5000),PageLayout.even(1).bounds(crop,1000,5000))
     }
-    @Test fun pagesCoverCropWithoutOverlapOrGaps() {
+    /** Verify that pages cover the crop without overlap or gaps by default. */
+    @Test
+    fun `pages cover the crop without overlap or gaps by default`() {
         val crop=Crop(.1f,.13f,.1f,.07f)
         val bounds=crop.bounds(123,987)
         for(count in 1..PageLayout.MAX_PAGES) {
@@ -26,14 +30,18 @@ class PageLayoutTest {
             assertEquals(bounds[3],previous)
         }
     }
-    @Test fun customCutsChangePagesWithoutChangingOverallCrop() {
+    /** Verify that custom dividers change page boundaries without altering the crop. */
+    @Test
+    fun `custom dividers change page boundaries without altering the crop`() {
         val layout=PageLayout.even(3).moveCut(0,.2f).moveCut(1,.75f)
         assertArrayEquals(intArrayOf(0,0,200,200),layout.bounds(Crop(),200,1000))
         assertArrayEquals(intArrayOf(0,200,200,750),layout.withIndex(1).bounds(Crop(),200,1000))
         assertArrayEquals(intArrayOf(0,750,200,1000),layout.withIndex(2).bounds(Crop(),200,1000))
         assertEquals(layout.withIndex(2),PageLayout.decode(layout.encode(),2))
     }
-    @Test fun boundaryCannotCrossNeighbourOrDisappear() {
+    /** Verify that a divider cannot cross its neighbor or eliminate a page. */
+    @Test
+    fun `a divider cannot cross its neighbor or eliminate a page`() {
         val layout=PageLayout.even(3)
         assertEquals(layout,layout.moveCut(-1,.2f))
         assertEquals(layout,layout.moveCut(2,.2f))
@@ -45,7 +53,9 @@ class PageLayoutTest {
         assertEquals(.015f,layout.moveCut(0,-1f).cuts[0],.0001f)
         assertEquals(.985f,layout.moveCut(1,2f).cuts[1],.0001f)
     }
-    @Test fun invalidPersistedSettingsRecoverToSinglePage() {
+    /** Verify that invalid persisted dividers recover to a single page. */
+    @Test
+    fun `invalid persisted dividers recover to a single page`() {
         for(value in listOf("", "x", "NaN", "Infinity", "0.0", "1.0", ".5,.4", ".2,.201", (1..16).joinToString(","){".2"})) {
             assertEquals(PageLayout.even(1),PageLayout.decode(value,10))
         }
@@ -56,13 +66,17 @@ class PageLayoutTest {
         assertEquals(0,PageLayout.even(3).withIndex(-4).index)
         assertEquals(2,PageLayout.even(3).withIndex(10).index)
     }
-    @Test fun extremeCropAlwaysHasNonemptyPage() {
+    /** Verify that even an extreme crop produces nonempty page bounds. */
+    @Test
+    fun `even an extreme crop produces nonempty page bounds`() {
         val pages=PageLayout.even(16)
         for(i in 0 until pages.count) {
             assertArrayEquals(intArrayOf(0,0,1,1),pages.withIndex(i).bounds(Crop(.9f,.9f,.9f,.9f),1,1))
         }
     }
-    @Test fun sampleSizeBoundsLongRegionWithoutLoadingFullImage() {
+    /** Verify that region sampling bounds a long image without decoding the whole source. */
+    @Test
+    fun `region sampling bounds a long image without decoding the whole source`() {
         assertEquals(1,regionSample(1080,1500,2048))
         assertEquals(2,regionSample(800,4096,2048))
         assertEquals(4,regionSample(800,4097,2048))
@@ -71,7 +85,9 @@ class PageLayoutTest {
             assertThrows(IllegalArgumentException::class.java) { regionSample(values.first,values.second,values.third) }
         }
     }
-    @Test fun overlapSharesSamePixelsBetweenAdjacentPages() {
+    /** Verify that adjacent pages share exactly the same overlap pixels. */
+    @Test
+    fun `adjacent pages share exactly the same overlap pixels`() {
         val pages=PageLayout.even(2).withOverlap(20)
         assertArrayEquals(intArrayOf(0,0,200,550),pages.bounds(Crop(),200,1000))
         assertArrayEquals(intArrayOf(0,450,200,1000),pages.withIndex(1).bounds(Crop(),200,1000))
@@ -81,14 +97,18 @@ class PageLayoutTest {
         assertEquals(band.second,pages.normalizedBounds().second,.00001f)
         assertEquals(band.first,pages.withIndex(1).normalizedBounds().first,.00001f)
     }
-    @Test fun unequalPagesUseShorterPageAtEachBoundary() {
+    /** Verify that unequal pages calculate overlap from the shorter adjacent page. */
+    @Test
+    fun `unequal pages calculate overlap from the shorter adjacent page`() {
         val pages=PageLayout.even(3).moveCut(0,.2f).moveCut(1,.75f).withOverlap(40)
         assertArrayEquals(intArrayOf(0,0,200,240),pages.bounds(Crop(),200,1000))
         assertArrayEquals(intArrayOf(0,160,200,800),pages.withIndex(1).bounds(Crop(),200,1000))
         assertArrayEquals(intArrayOf(0,700,200,1000),pages.withIndex(2).bounds(Crop(),200,1000))
         assertEquals(pages.withIndex(2),PageLayout.decode(pages.encode(),2,40))
     }
-    @Test fun overlapClampsAndKeepsEveryRegionInsideCrop() {
+    /** Verify that overlap is clamped and every page remains inside the crop. */
+    @Test
+    fun `overlap is clamped and every page remains inside the crop`() {
         assertEquals(0,PageLayout.even(2).withOverlap(-1).overlapPercent)
         assertEquals(PageLayout.MAX_OVERLAP,PageLayout.even(2).withOverlap(999).overlapPercent)
         assertEquals(0,PageLayout.decode(".5",0,-1).overlapPercent)

@@ -8,11 +8,13 @@ import android.net.Uri
 import kotlin.math.roundToInt
 
 data class Crop(val left: Float = 0f, val top: Float = 0f, val right: Float = 0f, val bottom: Float = 0f) {
+    /** Clamp crop insets so at least ten percent of each source dimension remains selected. */
     fun normalized(): Crop {
         val l = left.coerceIn(0f, .9f)
         val t = top.coerceIn(0f, .9f)
         return Crop(l, t, right.coerceIn(0f, .9f-l), bottom.coerceIn(0f, .9f-t))
     }
+    /** Move or resize the normalized crop by the supplied source-relative deltas while retaining a valid rectangle. */
     fun drag(handle: CropHandle, dx: Float, dy: Float): Crop {
         val c=normalized()
         if (handle==CropHandle.MOVE) {
@@ -27,6 +29,12 @@ data class Crop(val left: Float = 0f, val top: Float = 0f, val right: Float = 0f
             if(handle.bottom) (c.bottom-dy).coerceIn(0f,(.9f-c.top).coerceAtLeast(0f)) else c.bottom
         ).normalized()
     }
+    /**
+     * Convert normalized crop insets to a nonempty source-pixel rectangle.
+     * @param w positive source image width in pixels.
+     * @param h positive source image height in pixels.
+     * @return left, top, right, bottom coordinates using exclusive right and bottom edges.
+     */
     fun bounds(w: Int, h: Int): IntArray {
         val c = normalized()
         val x = (w*c.left).roundToInt().coerceIn(0,w-1)
@@ -44,6 +52,7 @@ enum class CropHandle(val left:Boolean=false,val top:Boolean=false,val right:Boo
 }
 
 data class Geometry(val x: Int, val y: Int, val width: Int, val height: Int) {
+    /** Constrain the window anchor while keeping a visible handle within the available screen. */
     fun clamped(screenW: Int, screenH: Int, handle: Int): Geometry =
         copy(x=x.coerceIn(-(width-handle).coerceAtLeast(0), (screenW-width).coerceAtLeast(-(width-handle).coerceAtLeast(0))),
              y=y.coerceIn(0,(screenH-handle).coerceAtLeast(0)))
@@ -55,31 +64,42 @@ class OverlayState internal constructor(
     private val prefs: SharedPreferences,
     private val releasePermission: (String) -> Unit
 ) {
+    /** Use the app's private overlay preferences and release unused persisted document permissions. */
     constructor(context: Context) : this(context.getSharedPreferences("overlay", Context.MODE_PRIVATE), { uri ->
         context.applicationContext.contentResolver.releasePersistableUriPermission(Uri.parse(uri), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
     })
     val uri: String? get() = prefs.getString("uri", null)
     val selection: ImageSelection? get() = uri?.let { ImageSelection(it, prefs.getLong("revision", 0L)) }
+    /** Remove crop, geometry, and page settings from the pending editor without changing display preferences. */
     private fun resetImageSettings(edit: SharedPreferences.Editor): SharedPreferences.Editor =
         edit.remove("left").remove("top").remove("right").remove("bottom")
             .remove("x").remove("y").remove("width").remove("height").remove("pageCuts").remove("pageIndex").remove("pageOverlap")
+    /** Release persisted read access only when neither the active selection nor a saved set references the URI. */
     private fun releaseIfUnused(uri: String) {
         if(this.uri!=uri && savedSets.none { it.uri==uri }) runCatching { releasePermission(uri) }
     }
+    /** Write normalized crop insets to the supplied editor without committing it. */
     private fun putCrop(edit: SharedPreferences.Editor,crop: Crop): SharedPreferences.Editor {
         val c=crop.normalized()
         return edit.putFloat("left",c.left).putFloat("top",c.top).putFloat("right",c.right).putFloat("bottom",c.bottom)
     }
+    /** Write page boundaries, selected index, and overlap to the supplied editor without committing it. */
     private fun putPages(edit: SharedPreferences.Editor,pages: PageLayout): SharedPreferences.Editor =
         edit.putString("pageCuts",pages.encode()).putInt("pageIndex",pages.index).putInt("pageOverlap",pages.overlapPercent)
+    /** Increment the selection revision, reset image-specific settings, and store the new source and edits before releasing the old URI. */
     private fun applySelection(uri: String,crop: Crop=Crop(),pages: PageLayout=PageLayout.even(1)) {
         val old=this.uri
         val edit=resetImageSettings(prefs.edit().putString("uri",uri).putLong("revision",prefs.getLong("revision",0L)+1))
         putPages(putCrop(edit,crop),pages).apply()
         if(old!=null) releaseIfUnused(old)
     }
+    /** Select a source image using default crop and page settings. */
     fun selectImage(uri: String) = applySelection(uri)
-    /** Forget a selection without modifying or deleting the original image. */
+    /**
+     * Forget a selection without modifying or deleting the original image.
+     * @param expected revision snapshot; a stale or absent selection is never cleared.
+     * @return true only if the expected selection was cleared.
+     */
     fun clearSelection(expected: ImageSelection? = selection): Boolean {
         if (expected == null || selection != expected) return false
         resetImageSettings(prefs.edit().remove("uri")).apply()
@@ -96,6 +116,7 @@ class OverlayState internal constructor(
         prefs.edit().putString("savedSets",SavedSetCodec.encode(existing)).commit()
         return false
     }
+    /** Create or replace a named snapshot of the selected URI, crop, pages, and timestamp; return false on invalid input or persistence failure. */
     internal fun saveSet(name: String, now: Long=System.currentTimeMillis()): Boolean {
         val clean=name.trim()
         val selected=uri ?: return false
@@ -107,6 +128,7 @@ class OverlayState internal constructor(
         old?.let { releaseIfUnused(it.uri) }
         return true
     }
+    /** Rename an existing record without altering its timestamp or edits; reject blank or conflicting names. */
     internal fun renameSet(name: String,newName: String): Boolean {
         val clean=newName.trim()
         if(clean.isEmpty() || clean.length>SavedSetCodec.MAX_NAME_LENGTH) return false
@@ -116,13 +138,16 @@ class OverlayState internal constructor(
         if(existing.any { it.name==clean }) return false
         return writeSavedSets(existing,existing.map { if(it==old) it.copy(name=clean) else it })
     }
+    /** Overwrite editing state and timestamp only if a record with the requested name exists. */
     internal fun updateSet(name: String,now: Long=System.currentTimeMillis()): Boolean =
         savedSets.any { it.name==name } && saveSet(name,now)
+    /** Restore a saved source and editing state as a new selection revision; return false if the name is absent. */
     internal fun restoreSet(name: String): Boolean {
         val set=savedSets.firstOrNull { it.name==name } ?: return false
         applySelection(set.uri,set.crop,set.pages)
         return true
     }
+    /** Persist removal of a named record before releasing any URI that is no longer referenced. */
     internal fun deleteSet(name: String): Boolean {
         val existing=savedSets
         val set=existing.firstOrNull { it.name==name } ?: return false
@@ -147,6 +172,7 @@ class OverlayState internal constructor(
         set(value) { if(value==null) prefs.edit().remove("width").apply() else prefs.edit().putInt("x",value.x).putInt("y",value.y).putInt("width",value.width).putInt("height",value.height).apply() }
 }
 
+/** Open and immediately close a read descriptor for the source; propagate access errors to the caller. */
 fun checkImageReadable(context: Context, uri: String) {
     val source = context.contentResolver.openAssetFileDescriptor(Uri.parse(uri), "r")
         ?: throw java.io.FileNotFoundException("Image no longer available")
@@ -154,11 +180,16 @@ fun checkImageReadable(context: Context, uri: String) {
 }
 
 data class PixelSize(val width: Int, val height: Int)
+/**
+ * Calculate a positive, aspect-preserving decode size bounded by maxSide without upscaling.
+ * @throws IllegalArgumentException if any dimension or the maximum side is nonpositive.
+ */
 fun decodeSize(width: Int, height: Int, maxSide: Int): PixelSize {
     require(width > 0 && height > 0 && maxSide > 0)
     val scale = minOf(1.0, maxSide.toDouble()/maxOf(width,height))
     return PixelSize((width*scale).roundToInt().coerceAtLeast(1),(height*scale).roundToInt().coerceAtLeast(1))
 }
+/** Fit a requested overlay width and aspect ratio within screen-relative limits and minimum control dimensions. */
 fun fitOverlaySize(desiredWidth: Float, aspect: Float, screenW: Int, screenH: Int, minW: Int, minH: Int): PixelSize {
     require(desiredWidth.isFinite() && aspect.isFinite() && aspect > 0f && screenW > 0 && screenH > 0)
     val maxW = screenW*2
@@ -168,6 +199,7 @@ fun fitOverlaySize(desiredWidth: Float, aspect: Float, screenW: Int, screenH: In
         (w/aspect).roundToInt().coerceIn(minH.coerceIn(1,maxH),maxH))
 }
 
+/** Decode a software bitmap using the low-RAM policy and a bounded target size. */
 fun loadImage(context: Context, uri: String, maxSide: Int = 2048): Bitmap =
     ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, Uri.parse(uri))) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -176,4 +208,5 @@ fun loadImage(context: Context, uri: String, maxSide: Int = 2048): Bitmap =
         if (size.width != info.size.width || size.height != info.size.height) decoder.setTargetSize(size.width,size.height)
     }
 
+/** Convert density-independent pixels to rounded physical pixels for this context. */
 fun Context.dp(n: Int): Int = (n * resources.displayMetrics.density).roundToInt()

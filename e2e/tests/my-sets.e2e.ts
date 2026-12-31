@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { test } from '@e2e-dev/mobile';
 import { expect } from 'e2e';
 
-test('save, rename, search and delete a My set', async ({ app, screen }) => {
+/** Verify the complete saved-set lifecycle using the debug app and a synthetic source. */
+test('a saved set can be created renamed found by search and deleted', async ({ app, screen }) => {
   execFileSync('python3', ['fixture.py'], { stdio: 'inherit' });
   await app.open();
   await expect(screen.getByText('Change image')).toBeVisible();

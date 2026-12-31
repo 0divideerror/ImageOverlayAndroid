@@ -13,13 +13,20 @@ data class PageRequest(val selection: ImageSelection, val crop: Crop, val pages:
 
 data class DecodedRegion(val bitmap: Bitmap,val region: PreviewRegion)
 
-/** Decode only the current page from the original whenever the format supports region decoding. */
+/**
+ * Decode only the current page from the original whenever the format supports region decoding.
+ * @param request snapshot of the source selection, crop and page layout.
+ * @param maxSide upper bound for either decoded pixel dimension.
+ * @return software bitmap owned by the caller.
+ */
 fun loadPage(context: Context, request: PageRequest, maxSide: Int = 2048): Bitmap =
     decodeRegion(context,request.selection.uri,maxSide) { w,h -> request.pages.bounds(request.crop,w,h) }.bitmap
 
+/** Decode the requested normalized viewport region at a bounded preview resolution. */
 fun loadPreviewRegion(context: Context,selection: ImageSelection,region: PreviewRegion): DecodedRegion =
     decodeRegion(context,selection.uri,1536) { w,h -> region.bounds(w,h) }
 
+/** Prefer sampled region decoding; fall back to bounded, orientation-aware ImageDecoder cropping for unsupported or rotated sources. */
 @Suppress("DEPRECATION")
 private fun decodeRegion(context: Context, sourceUri: String, maxSide: Int, bounds: (Int,Int)->IntArray): DecodedRegion {
     val uri=Uri.parse(sourceUri)
@@ -64,6 +71,7 @@ private fun decodeRegion(context: Context, sourceUri: String, maxSide: Int, boun
     return DecodedRegion(decoded,decodedBounds)
 }
 
+/** Return a power-of-two sample factor whose rounded-up dimensions fit the maximum side. */
 fun regionSample(width: Int,height: Int,maxSide: Int): Int {
     require(width>0 && height>0 && maxSide>0)
     val largest=maxOf(width,height).toLong()

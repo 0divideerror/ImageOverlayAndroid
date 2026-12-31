@@ -9,6 +9,7 @@ class SelectionTest {
     private class Preferences {
         val values=mutableMapOf<String, Any?>()
         var failNextCommit=false
+        /** Create a preference-interface proxy backed by the supplied invocation handler. */
         @Suppress("UNCHECKED_CAST")
         fun <T> proxy(type: Class<T>, handler: (String, Array<out Any?>)->Any?): T =
             Proxy.newProxyInstance(type.classLoader,arrayOf(type)) { _, method, args ->
@@ -22,6 +23,7 @@ class SelectionTest {
                 else -> error("Unexpected preference call: $name")
             }
         }
+        /** Create a fake editor with buffered writes and a configurable commit failure. */
         fun editor(): SharedPreferences.Editor {
             val changes=mutableMapOf<String,Any?>()
             lateinit var result: SharedPreferences.Editor
@@ -40,7 +42,9 @@ class SelectionTest {
         }
     }
 
-    @Test fun clearsSelectionWithoutResettingDisplayPreferences() {
+    /** Verify that clearing the image preserves display preferences. */
+    @Test
+    fun `clearing the image preserves display preferences`() {
         val released=mutableListOf<String>()
         val state=OverlayState(Preferences().prefs){released.add(it)}
         state.selectImage("content://image/1")
@@ -57,7 +61,9 @@ class SelectionTest {
         assertFalse(state.clearSelection())
     }
 
-    @Test fun staleCallbackCannotClearNewSelectionEvenForSameUri() {
+    /** Verify that a stale callback cannot clear a new selection of the same URI. */
+    @Test
+    fun `a stale callback cannot clear a new selection of the same URI`() {
         val released=mutableListOf<String>()
         val state=OverlayState(Preferences().prefs){released.add(it)}
         state.selectImage("content://image/1")
@@ -71,13 +77,17 @@ class SelectionTest {
         assertFalse(state.clearSelection(old))
         assertEquals("content://image/2",state.uri)
     }
-    @Test fun revocationFailureDoesNotRestoreClearedSelection() {
+    /** Verify that permission revocation failure does not restore a cleared selection. */
+    @Test
+    fun `permission revocation failure does not restore a cleared selection`() {
         val state=OverlayState(Preferences().prefs){throw SecurityException("revoked")}
         state.selectImage("content://image/1")
         assertTrue(state.clearSelection())
         assertNull(state.uri)
     }
-    @Test fun sourceReplacementResetsGeometryAndCrop() {
+    /** Verify that replacing the source resets window geometry and crop. */
+    @Test
+    fun `replacing the source resets window geometry and crop`() {
         val state=OverlayState(Preferences().prefs){}
         state.selectImage("content://image/1")
         state.geometry=Geometry(1,2,100,200)
@@ -86,24 +96,32 @@ class SelectionTest {
         assertEquals(Crop(),state.crop)
         assertNull(state.geometry)
     }
-    @Test fun decodeSizeCapsVeryLargeAndVeryNarrowImages() {
+    /** Verify that decode dimensions are bounded for very large and narrow images. */
+    @Test
+    fun `decode dimensions are bounded for very large and narrow images`() {
         assertEquals(PixelSize(2048,1024),decodeSize(8000,4000,2048))
         assertEquals(PixelSize(1,2048),decodeSize(1,8000,2048))
         assertEquals(PixelSize(100,50),decodeSize(100,50,1024))
     }
+    /** Verify that decode size rejects a zero dimension. */
     @Test(expected=IllegalArgumentException::class)
-    fun decodeRejectsInvalidSize() { decodeSize(0,100,1024) }
-    @Test fun extremeOverlayAspectCannotAllocateHugeWindow() {
+    fun `decode size rejects a zero dimension`() { decodeSize(0,100,1024) }
+    /** Verify that extreme image aspect ratios cannot allocate an enormous overlay window. */
+    @Test
+    fun `extreme image aspect ratios cannot allocate an enormous overlay window`() {
         val tall=fitOverlaySize(500f,1f/3072f,1080,2400,90,36)
         assertEquals(PixelSize(90,4800),tall)
         val wide=fitOverlaySize(5000f,3072f,1080,2400,90,36)
         assertEquals(PixelSize(2160,36),wide)
         assertEquals(PixelSize(360,180),fitOverlaySize(360f,2f,1080,2400,90,36))
     }
+    /** Verify that overlay size rejects a zero aspect ratio. */
     @Test(expected=IllegalArgumentException::class)
-    fun overlayRejectsZeroAspect() { fitOverlaySize(300f,0f,1080,2400,90,36) }
+    fun `overlay size rejects a zero aspect ratio`() { fitOverlaySize(300f,0f,1080,2400,90,36) }
 
-    @Test fun preferencesDefaultsAndClamping() {
+    /** Verify that display preferences supply defaults and clamp invalid settings. */
+    @Test
+    fun `display preferences supply defaults and clamp invalid settings`() {
         val state=OverlayState(Preferences().prefs){}
         assertEquals(1f,state.opacity,.001f)
         assertFalse(state.passThrough)
@@ -120,20 +138,26 @@ class SelectionTest {
         assertEquals(2L,state.selection!!.revision)
     }
 
-    @Test fun replacementStillSucceedsWhenOldPermissionAlreadyRevoked() {
+    /** Verify that source replacement succeeds even if old read permission is already revoked. */
+    @Test
+    fun `source replacement succeeds even if old read permission is already revoked`() {
         val state=OverlayState(Preferences().prefs){throw SecurityException("already revoked")}
         state.selectImage("content://image/1")
         state.selectImage("content://image/2")
         assertEquals("content://image/2",state.uri)
     }
 
-    @Test fun allInvalidDecodeDimensionsRejected() {
+    /** Verify that decode size rejects invalid width height and maximum side. */
+    @Test
+    fun `decode size rejects invalid width height and maximum side`() {
         for(size in listOf(Triple(0,100,1024),Triple(100,0,1024),Triple(100,100,0))) {
             assertThrows(IllegalArgumentException::class.java) { decodeSize(size.first,size.second,size.third) }
         }
     }
 
-    @Test fun invalidOverlayDimensionsAndNonFiniteValuesRejected() {
+    /** Verify that overlay fitting rejects invalid dimensions and nonfinite inputs. */
+    @Test
+    fun `overlay fitting rejects invalid dimensions and nonfinite inputs`() {
         for(value in listOf(Float.NaN,Float.POSITIVE_INFINITY)) {
             assertThrows(IllegalArgumentException::class.java) { fitOverlaySize(value,1f,1080,2400,90,36) }
             assertThrows(IllegalArgumentException::class.java) { fitOverlaySize(400f,value,1080,2400,90,36) }
@@ -143,7 +167,9 @@ class SelectionTest {
         assertEquals(PixelSize(90,36),fitOverlaySize(1f,2.5f,1080,2400,90,36))
     }
 
-    @Test fun pagesPersistAndResetWithImageSelection() {
+    /** Verify that page settings persist and reset on image replacement. */
+    @Test
+    fun `page settings persist and reset on image replacement`() {
         val prefs=Preferences()
         val state=OverlayState(prefs.prefs){}
         state.selectImage("content://image/1")
@@ -156,7 +182,9 @@ class SelectionTest {
         state.clearSelection()
         assertEquals(PageLayout.even(1),state.pages)
     }
-    @Test fun namedSetsRestoreCropPageOverlapAndImage() {
+    /** Verify that loading a named set restores image crop pages and overlap. */
+    @Test
+    fun `loading a named set restores image crop pages and overlap`() {
         val storage=Preferences()
         val state=OverlayState(storage.prefs){}
         assertFalse(state.saveSet("missing"))
@@ -180,7 +208,9 @@ class SelectionTest {
         assertEquals(.5f,reopened.opacity,.001f)
         assertNotEquals(previous,reopened.selection)
     }
-    @Test fun sharedUriPermissionSurvivesUntilLastReferenceIsRemoved() {
+    /** Verify that shared URI permission survives until the last reference is removed. */
+    @Test
+    fun `shared URI permission survives until the last reference is removed`() {
         val released=mutableListOf<String>()
         val state=OverlayState(Preferences().prefs) { released.add(it) }
         state.selectImage("content://image/1")
@@ -197,7 +227,9 @@ class SelectionTest {
         assertTrue(state.clearSelection())
         assertEquals(listOf("content://image/1"),released)
     }
-    @Test fun overwriteReleasesOnlyUnreferencedUri() {
+    /** Verify that overwriting a set releases only an unreferenced source URI. */
+    @Test
+    fun `overwriting a set releases only an unreferenced source URI`() {
         val released=mutableListOf<String>()
         val state=OverlayState(Preferences().prefs){released.add(it)}
         state.selectImage("content://image/1"); state.saveSet("set")
@@ -211,14 +243,18 @@ class SelectionTest {
         state.deleteSet("set")
         assertEquals(listOf("content://image/1","content://image/2"),released)
     }
-    @Test fun malformedSetRecordsAreSkippedWithoutHarmingValidOne() {
+    /** Verify that malformed saved set records do not corrupt valid records. */
+    @Test
+    fun `malformed saved set records do not corrupt valid records`() {
         val set=SavedSet("名前|\n2","content://image/a|b",Crop(),PageLayout.even(2).withOverlap(50))
         val valid=SavedSetCodec.encode(listOf(set))
         val broken=listOf("wrong","v1|!|!",valid.replace("v2|","v3|"),valid.replace("|0.0|","|NaN|"))
         assertEquals(listOf(set),SavedSetCodec.decode((broken+valid+valid).joinToString("\n")))
         assertTrue(SavedSetCodec.decode("").isEmpty())
     }
-    @Test fun renamePreservesTimestampAndUriAndRejectsDuplicates() {
+    /** Verify that renaming preserves timestamp and URI and rejects duplicate names. */
+    @Test
+    fun `renaming preserves timestamp and URI and rejects duplicate names`() {
         val released=mutableListOf<String>()
         val state=OverlayState(Preferences().prefs){released.add(it)}
         state.selectImage("content://image/1"); state.saveSet("First",100)
@@ -235,7 +271,9 @@ class SelectionTest {
         assertTrue(released.isEmpty())
         assertFalse(state.savedSets.any { it.name=="First" })
     }
-    @Test fun updateReplacesEditingStateAndTimestampOnlyForExistingName() {
+    /** Verify that updating replaces edits and timestamp only for an existing name. */
+    @Test
+    fun `updating replaces edits and timestamp only for an existing name`() {
         val state=OverlayState(Preferences().prefs){}
         assertFalse(state.updateSet("unknown",100))
         state.selectImage("content://image/1"); state.saveSet("set",100)
@@ -248,7 +286,9 @@ class SelectionTest {
         assertFalse(state.updateSet("set",400))
         assertEquals(200L,state.savedSets.single().savedAtMillis)
     }
-    @Test fun legacyRecordsKeepUnknownDateAndRemainReadableAfterRename() {
+    /** Verify that legacy records retain an unknown date and remain readable after renaming. */
+    @Test
+    fun `legacy records retain an unknown date and remain readable after renaming`() {
         val old=SavedSet("旧セット","content://image/1",Crop(),PageLayout.even(2))
         val modern=SavedSetCodec.encode(listOf(old.copy(savedAtMillis=100)))
         val legacy=modern.substringBeforeLast('|').replaceFirst("v2|","v1|")
@@ -261,14 +301,18 @@ class SelectionTest {
         assertTrue(state.updateSet("新セット",200))
         assertEquals(200L,state.savedSets.single().savedAtMillis)
     }
-    @Test fun searchIsCaseInsensitiveAndSortsNewestFirstWithUnknownLast() {
+    /** Verify that search ignores case and sorts newest first with unknown dates last. */
+    @Test
+    fun `search ignores case and sorts newest first with unknown dates last`() {
         val base=SavedSet("Alpha","content://image/1",Crop(),PageLayout.even(1))
         val sets=listOf(base,base.copy(name="beta",savedAtMillis=200),base.copy(name="ALPHA newer",savedAtMillis=300),base.copy(name="alpha other",savedAtMillis=200))
         assertEquals(listOf("ALPHA newer","alpha other","Alpha"),findSavedSets(sets,"  aLPhA ").map { it.name })
         assertEquals(listOf("ALPHA newer","alpha other","beta","Alpha"),findSavedSets(sets,"").map { it.name })
         assertTrue(findSavedSets(sets,"unknown").isEmpty())
     }
-    @Test fun failedSetCommitDoesNotReleasePermissionOrLoseRecord() {
+    /** Verify that a failed set commit neither revokes permission nor loses the original record. */
+    @Test
+    fun `a failed set commit neither revokes permission nor loses the original record`() {
         val prefs=Preferences()
         val released=mutableListOf<String>()
         val state=OverlayState(prefs.prefs){released.add(it)}
