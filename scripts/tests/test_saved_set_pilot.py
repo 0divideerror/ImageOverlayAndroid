@@ -25,6 +25,8 @@ class PilotResults(unittest.TestCase):
         saved = dict(edit, name="pilot")
         after = dict(edit, sets=[saved], running=False, sourceExists=True)
         validate(before, after)
+        with self.assertRaises(AssertionError):
+            validate(dict(before, overlap=0), dict(after, overlap=0, sets=[dict(saved, overlap=0)]))
         for difference in (dict(sets=[]), dict(sets=[dict(saved, cuts="")]), dict(overlap=0),
                            dict(sourceExists=False), dict(running=True)):
             with self.subTest(difference=difference), self.assertRaises(AssertionError):

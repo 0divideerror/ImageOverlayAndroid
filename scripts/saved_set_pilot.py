@@ -65,7 +65,9 @@ def android_x():
 
 def validate(before, after):
     """Require both the named set and the restored edit to match the source exactly."""
-    if not before["uri"] or before["sets"] or len(after["sets"]) != 1:
+    if (not before["uri"] or before["sets"] or len(after["sets"]) != 1
+            or before["crop"] != [.1, .2, 0, 0] or before["cuts"] != "0.5"
+            or before["overlap"] != 20 or before["index"] != 0):
         raise AssertionError("Expected a fresh image and exactly one saved set")
     saved = adb.named(after, "pilot")
     if not adb.editing(before) == adb.editing(saved) == adb.editing(after):
@@ -109,10 +111,15 @@ def main():
         (out / "results.json").write_text(json.dumps(rows, indent=2))
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as report:
         print("### Saved set pilot (seconds, including launch, excluding seed and disk validation)", file=report)
+        medians = {}
         for label in ("android_x", "baseline"):
             times = [r["seconds"] for r in rows if r["driver"] == label and r["passed"]]
             median = statistics.median(times) if len(times) == 2 else "incomplete"
+            medians[label] = median
             print(f"- {label} — {len(times)}/2 passed, samples {times}, median {median}", file=report)
+        if all(r["passed"] for r in rows) and medians["baseline"] > 0:
+            reduction = 100 * (1 - medians["android_x"] / medians["baseline"])
+            print(f"Median wall time reduction vs ADB: {reduction:.1f}%", file=report)
     if not all(r["passed"] for r in rows):
         raise SystemExit("Pilot failed. See results.json and diagnostics.")
 
