@@ -1,9 +1,12 @@
 name = "ImageOverlayFormal"
 version = "0.1.0"
-defaultTargets = ["ImageOverlayFormal", "OverlayLifecycle"]
+defaultTargets = ["ImageOverlayFormal", "OverlayLifecycle", "PixelGeometry"]
 
 [[lean_lib]]
 name = "ImageOverlayFormal"
 
 [[lean_lib]]
 name = "OverlayLifecycle"
+
+[[lean_lib]]
+name = "PixelGeometry"

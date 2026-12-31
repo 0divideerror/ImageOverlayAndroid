@@ -1,6 +1,6 @@
 # 形式仕様・Lean 4 PoC
 
-[機能仕様書](specification.md) に定義した重要な不変条件を [URIとマイセット](../formal/ImageOverlayFormal.lean) および [通常オーバーレイ](../formal/OverlayLifecycle.lean) のLean 4モデルに写像し、演繹的に検証する。Lean 4.19.0固定、標準ライブラリのみ使用。
+[機能仕様書](specification.md) に定義した重要な不変条件を [URIとマイセット](../formal/ImageOverlayFormal.lean) および [通常オーバーレイ](../formal/OverlayLifecycle.lean) および [クロップとページ座標](../formal/PixelGeometry.lean) のLean 4モデルに写像し、演繹的に検証する。Lean 4.19.0固定、標準ライブラリのみ使用。
 
 ## 証明の対象
 
@@ -15,6 +15,9 @@
 | INV-OVL-02, OVL-06 | stale_preview_ignored, stale_render_ignored, new_selection_invalidates_preview, new_selection_invalidates_render, stopped_render_ignored, stopped_permission_cannot_restart, stopped_preview_cannot_restart, no_auto_show_after_reboot | 古い結果を無視し、停止後の遅延完了や再起動だけで再開しない |
 | IMG-05 | preview_missing_clears, render_missing_clears, preview_memory_error_preserves_selection, render_memory_error_preserves_selection | 読み取り不能なら解除し、メモリ不足では選択を保持する |
 | INV-OVL-03/04, OVL-04/05, EDIT-03 | OverlayInteraction.reachable_valid, last_page_stays_last, first_page_stays_first, touch_through_disables_controls, touch_through_ignores_tap, touch_through_ignores_navigation | 任意の有限操作列でページ境界を守り、タッチ透過時は操作を受け付けない |
+| INV-EDIT-01, EDIT-01 | PixelGeometry.pixel_axis_valid, crop_minimum_retained, page_nonempty_inside, page_inside_source, tiny_page_is_one_row | 有限入力の丸め後候補から非空かつ元画像内のピクセル範囲を生成する。正規化の固定小数モデルでは10%以上残す |
+| INV-EDIT-03 | divider_keeps_spacing, strict_edge_reserves_rows, pages_tile, pages_count | 境界移動は実現可能な最小間隔を守る。任意の丸め候補列を、順序を保ちながら全体を覆うページ列へ割り当てる |
+| INV-EDIT-04 | shared_bounded, split_band_exact, adjacent_intersection, zero_overlap_page, adjacent_pages_have_no_gap, first_page_starts_at_crop, last_page_ends_at_crop | 隣接する基本区間が非空なら共有行数が正確に一致する。奇数行も両側で同じ帯を共有する。極小クロップでも隙間は生じない |
 
 例えば、同じURIを参照するAとBを保存しているとき、Aを削除しても解放要求なし、最後にBを削除すると解放要求が発生することを具体例でも検証する。
 
@@ -35,6 +38,9 @@
 | OverlayLifecycle.permissionResult / stop | OS権限ダイアログの結果・停止要求・サービス終了 |
 | OverlayInteraction.count / index | PageLayout.count / index |
 | OverlayInteraction.tap / hide / touchMode / next / previous | OverlayService.showCloseButton / hideCloseButton / passThrough / turnPage |
+| PixelGeometry.pixelAxis / cropInsets | Crop.bounds / normalized、PreviewRegion.bounds（丸め後の候補をモデルの入力にする） |
+| PixelGeometry.divider / nextEdge / allocate | PageLayout.moveCut / bounds の丸めと境界クランプ |
+| PixelGeometry.shared / expandedPage | PageLayout.bounds の共有帯と最終クランプ |
 
 ## 証明の限界と前提
 
@@ -46,12 +52,14 @@
 - URI比較は同じ文字列であることを前提にする。OSの権限共有、別URIが同一文書を参照するケース、アプリ外から付与／取消された権限は対象外。
 - 実装と不変条件の対応はコードレビューとUnit Testで検証し、AndroidのUIはエミュレーター／実機で確認する。
 - オーバーレイモデルはイベントが直列化され、非同期結果に正しい要求トークンが付くことが前提。KotlinはActivityとServiceに状態を分散しており、停止要求からonDestroyまでの競合・イベント配送順・権限の現実の取消・ウィンドウの実際の表示は証明対象外。現行コードの同等性は未証明であり、停止直後の再読込・権限結果の競合は追加の実装テスト候補とする。
-- 操作モデルのページ数とインデックスは抽象的な整数で、タイマーは非表示イベントとして与える。2.5秒の実時間、表示位置、拡縮、透明度制約、ページ境界のピクセル計算やBitmapの寿命は証明対象外。
-- 次の候補は整数化したクロップ／ページ範囲の非空・上限証明。実装がFloat・丸めを使うため、近似モデルの証明だけで実装の厳密な数値特性を主張しない。
+- 操作モデルのページ数とインデックスは抽象的な整数で、タイマーは非表示イベントとして与える。2.5秒の実時間、表示位置、拡縮、透明度制約やBitmapの寿命は証明対象外。ページ境界の整数計算は別モデルで検証する。
+- 座標モデルでは正規化クロップの比率を1000分率で表現し、画像サイズとページ境界の丸め後候補を任意の整数として受け取る。KotlinのFloat/Double演算、NaN/Infinity、実際の正規化座標の精度、表示上のズーム/パン、画面座標変換は未証明。境界移動は指定した最小間隔を収容できることが前提。
+- ピクセルは右・下端を含まない半開区間。LeanのNatは非負かつ桁あふれなし。KotlinのInt/Doubleとの対応は正の実画像サイズおよび有限座標を前提に、PixelGeometryTestの決定的乱数・極小・縦長・Int.MAX_VALUE・奇数共有行のテストで補う。
+- ページ数がクロップ高さを超えると、全ページを非空にするため同じ行を再利用する必要があり、指定重複率と実際の重複は一致しない場合がある。
 
 ## 実行
 
-導入時は固定ツールチェーンでクリーンな `lake build` を実行し、合計68件の定理と11件の具体例がすべてコンパイル成功。GitHub Actionsでの実行は別途確認する。
+導入時は固定ツールチェーンでクリーンな `lake build` を実行し、合計91件の定理と17件の具体例がすべてコンパイル成功。GitHub Actionsでの実行は別途確認する。
 
 Elanで固定ツールチェーンを用意した環境で:
 

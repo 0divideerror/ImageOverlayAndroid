@@ -115,6 +115,8 @@
 | INV-SET-03 | 名前変更は URI、編集状態、保存日時を変更しない。 |
 | INV-EDIT-01 | クロップおよびページのピクセル範囲は非空かつ元画像の範囲内。 |
 | INV-EDIT-02 | プレビューのズーム・パンはクロップ及びページ設定を変えない。 |
+| INV-EDIT-03 | 有効な隣接境界は順序・最小間隔を守る。クロップ高さがページ数以上なら丸め後も各ページの基本区間は1px以上、同じ境界を共有し、隙間なくクロップ全体を覆う。 |
+| INV-EDIT-04 | 隣接ページの実際の重複は短い側の基本区間の0〜50%を四捨五入した共有行数に一致する（クロップ高さがページ数以上の場合）。奇数行は前ページ側に1行多く追加する。極小クロップでも各ページを非空とし、全体を隙間なく覆う。 |
 | INV-OVL-01 | 現在の描画結果を受理するためには表示要求・利用可能な画像・オーバーレイ権限が必要。画像未選択では表示要求を保持しない。 |
 | INV-OVL-02 | 古い非同期結果は状態を変更しない。停止後の完了通知だけで表示を再開しない。 |
 | INV-OVL-03 | ページ数は1〜16であり、現在ページは常に範囲内。 |
@@ -133,7 +135,7 @@
 | 対象 | 実装 | 検証手段 |
 |---|---|---|
 | IMG, INV-URI-01, INV-STATE-01 | OverlayState, MainActivity, OverlayService | SelectionTest（参照、権限、世代）、ADB、Leanモデル |
-| EDIT, INV-EDIT-01/02 | Crop, PageLayout, PreviewTransform, CropPreview, PageDecoder | OverlayStateTest, PageLayoutTest, PreviewTransformTest、ADB |
+| EDIT, INV-EDIT-01〜04 | Crop, PageLayout, PreviewTransform, CropPreview, PageDecoder | OverlayStateTest, PageLayoutTest, PreviewTransformTest, PixelGeometryTest、ADB、Leanモデル（整数座標） |
 | OVL, INV-OVL-01〜04 | MainActivity, OverlayService | SelectionTest, OverlayStateTest、ADB実機相当の操作、Leanモデル（論理状態・操作制約） |
 | SET, INV-SET-01/02/03 | OverlayState, SavedSetCodec, MySetsActivity, MainActivity | SelectionTest、ADB、e2e PoC、Leanモデル（URI抽象化） |
 | LOC | AppLanguage | LanguageChoiceTest、ADB |
