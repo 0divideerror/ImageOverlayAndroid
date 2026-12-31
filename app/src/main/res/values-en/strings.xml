@@ -113,4 +113,21 @@
     <string name="about_license_summary">PolyForm Noncommercial 1.0.0 with ImageOverlay supplemental terms. Personal use and noncommercial modification and redistribution within the permitted scope are allowed. Selling the app, distributing ad-supported derivatives or other commercial use or distribution requires separate written permission.\n\nUse or depiction of the app in videos, streams and articles is permitted even if that content itself is monetized. This does not permit monetizing the app itself.\n\nThis is a summary. The authoritative English terms are below.</string>
     <string name="about_license_full">Full license (authoritative English text)</string>
     <string name="about_license_unavailable">Could not read the bundled license. Refer to the LICENSE from the official distribution.</string>
+    <string name="image_actions">Image actions</string>
+    <string name="manage_images">Manage images</string>
+    <string name="add_images">Add images</string>
+    <string name="manage_images_count">Manage images (%1$d/%2$d)</string>
+    <string name="collection_limit">Select up to 16 images.</string>
+    <string name="loading_collection">Checking images…</string>
+    <string name="individual_pages">Pages by image</string>
+    <string name="joined_display">Stack vertically</string>
+    <string name="collection_mode">Multiple image display mode</string>
+    <string name="joined_page_count">Joined pages: %1$d</string>
+    <string name="collection_item">Image %1$d: %2$s</string>
+    <string name="move_image_up">Move image %1$d up</string>
+    <string name="move_image_down">Move image %1$d down</string>
+    <string name="remove_image">Remove image</string>
+    <string name="remove_image_number">Remove image %1$d</string>
+    <string name="close_dialog">Close</string>
+    <string name="collection_saved_count">%1$d images</string>
 </resources>

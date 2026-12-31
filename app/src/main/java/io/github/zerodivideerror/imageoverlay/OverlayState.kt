@@ -69,6 +69,8 @@ class OverlayState internal constructor(
         context.applicationContext.contentResolver.releasePersistableUriPermission(Uri.parse(uri), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
     })
     val uri: String? get() = prefs.getString("uri", null)
+    internal val multiCollection: ImageCollection? get()=prefs.getString("collection",null)?.let(ImageCollectionCodec::decode)
+    internal val collection: ImageCollection? get()=multiCollection ?: uri?.let { ImageCollection.single(it,crop,pages) }
     val selection: ImageSelection? get() = uri?.let { ImageSelection(it, prefs.getLong("revision", 0L)) }
     /** Remove crop, geometry, and page settings from the pending editor without changing display preferences. */
     private fun resetImageSettings(edit: SharedPreferences.Editor): SharedPreferences.Editor =
@@ -76,7 +78,7 @@ class OverlayState internal constructor(
             .remove("x").remove("y").remove("width").remove("height").remove("pageCuts").remove("pageIndex").remove("pageOverlap")
     /** Release persisted read access only when neither the active selection nor a saved set references the URI. */
     private fun releaseIfUnused(uri: String) {
-        if(this.uri!=uri && savedSets.none { it.uri==uri }) runCatching { releasePermission(uri) }
+        if(uri !in (collection?.uris ?: emptySet()) && savedSets.none { uri in it.references }) runCatching { releasePermission(uri) }
     }
     /** Write normalized crop insets to the supplied editor without committing it. */
     private fun putCrop(edit: SharedPreferences.Editor,crop: Crop): SharedPreferences.Editor {
@@ -87,12 +89,64 @@ class OverlayState internal constructor(
     private fun putPages(edit: SharedPreferences.Editor,pages: PageLayout): SharedPreferences.Editor =
         edit.putString("pageCuts",pages.encode()).putInt("pageIndex",pages.index).putInt("pageOverlap",pages.overlapPercent)
     /** Increment the selection revision, reset image-specific settings, and store the new source and edits before releasing the old URI. */
-    private fun applySelection(uri: String,crop: Crop=Crop(),pages: PageLayout=PageLayout.even(1)) {
-        val old=this.uri
-        val edit=resetImageSettings(prefs.edit().putString("uri",uri).putLong("revision",prefs.getLong("revision",0L)+1))
-        putPages(putCrop(edit,crop),pages).apply()
-        if(old!=null) releaseIfUnused(old)
+    private fun applySelection(uri: String,crop: Crop=Crop(),pages: PageLayout=PageLayout.even(1)): Boolean {
+        val old=collection?.uris.orEmpty()
+        val edit=resetImageSettings(prefs.edit().remove("collection").putString("uri",uri).putLong("revision",prefs.getLong("revision",0L)+1))
+        val completed=putPages(putCrop(edit,crop),pages)
+        if(!commitSelection(completed)) return false
+        old.forEach(::releaseIfUnused)
+        return true
     }
+    /** Store an immutable collection plus its editor projection in one preferences transaction. */
+    private fun writeCollection(edit: SharedPreferences.Editor,value: ImageCollection): SharedPreferences.Editor =
+        putPages(putCrop(edit.putString("collection",ImageCollectionCodec.encode(value)).putString("uri",value.editor.uri),
+            value.editor.crop),value.editor.pages)
+
+    /**
+     * Replace the selection atomically before releasing grants. Invalid failed writes restore
+     * the previous preference values and retain permissions. Keep geometry when editing membership.
+     */
+    internal fun replaceCollection(next: ImageCollection,resetGeometry: Boolean=false): Boolean {
+        val old=collection?.uris.orEmpty()
+        val edit=prefs.edit().putLong("revision",prefs.getLong("revision",0L)+1)
+        if(resetGeometry) resetImageSettings(edit)
+        if(!commitSelection(writeCollection(edit,next))) return false
+        old.forEach(::releaseIfUnused)
+        return true
+    }
+
+    /** Roll back a failed preference transaction without releasing any URI grants. */
+    private fun commitSelection(edit: SharedPreferences.Editor): Boolean {
+        val snapshot=prefs.all.filterKeys { it in collectionKeys }
+        if(edit.commit()) return true
+        val rollback=prefs.edit()
+        collectionKeys.forEach { rollback.remove(it) }
+        snapshot.forEach { (key,value) -> when(value) {
+            is String -> rollback.putString(key,value)
+            is Long -> rollback.putLong(key,value)
+            is Int -> rollback.putInt(key,value)
+            is Float -> rollback.putFloat(key,value)
+            else -> Unit
+        } }
+        rollback.commit()
+        return false
+    }
+
+    /** Update crop, subdivisions, mode or global page without changing referenced sources. */
+    internal fun updateCollection(next: ImageCollection): Boolean {
+        val current=multiCollection ?: return false
+        if(next.uris!=current.uris || next.editor.uri!=current.editor.uri) return false
+        writeCollection(prefs.edit(),next).apply()
+        return true
+    }
+
+    /** Preference keys written by an image-selection transaction. */
+    private val collectionKeys=setOf("collection","uri","revision","left","top","right","bottom",
+        "x","y","width","height","pageCuts","pageIndex","pageOverlap")
+
+    /** Release a newly requested grant if neither existing selection nor a saved set owns it. */
+    internal fun abandonGrant(uri: String)=releaseIfUnused(uri)
+
     /** Select a source image using default crop and page settings. */
     fun selectImage(uri: String) = applySelection(uri)
     /**
@@ -102,8 +156,9 @@ class OverlayState internal constructor(
      */
     fun clearSelection(expected: ImageSelection? = selection): Boolean {
         if (expected == null || selection != expected) return false
-        resetImageSettings(prefs.edit().remove("uri")).apply()
-        releaseIfUnused(expected.uri)
+        val old=collection?.uris.orEmpty()
+        if(!commitSelection(resetImageSettings(prefs.edit().remove("uri").remove("collection")))) return false
+        old.forEach(::releaseIfUnused)
         return true
     }
 
@@ -123,9 +178,10 @@ class OverlayState internal constructor(
         if(clean.isEmpty() || clean.length>SavedSetCodec.MAX_NAME_LENGTH) return false
         val existing=savedSets
         val old=existing.firstOrNull { it.name==clean }
-        val next=SavedSet(clean,selected,crop,pages,now.takeIf { it>0 })
+        val time=now.takeIf { it>0 }
+        val next=multiCollection?.let { SavedSet.fromCollection(clean,it,time) } ?: SavedSet(clean,selected,crop,pages,time)
         if(!writeSavedSets(existing,existing.filterNot { it.name==clean }+next)) return false
-        old?.let { releaseIfUnused(it.uri) }
+        old?.references?.forEach(::releaseIfUnused)
         return true
     }
     /** Rename an existing record without altering its timestamp or edits; reject blank or conflicting names. */
@@ -144,26 +200,34 @@ class OverlayState internal constructor(
     /** Restore a saved source and editing state as a new selection revision; return false if the name is absent. */
     internal fun restoreSet(name: String): Boolean {
         val set=savedSets.firstOrNull { it.name==name } ?: return false
-        applySelection(set.uri,set.crop,set.pages)
-        return true
+        if(set.collection!=null) return replaceCollection(set.collection,resetGeometry=true)
+        return applySelection(set.uri,set.crop,set.pages)
     }
     /** Persist removal of a named record before releasing any URI that is no longer referenced. */
     internal fun deleteSet(name: String): Boolean {
         val existing=savedSets
         val set=existing.firstOrNull { it.name==name } ?: return false
         if(!writeSavedSets(existing,existing.filterNot { it.name==name })) return false
-        releaseIfUnused(set.uri)
+        set.references.forEach(::releaseIfUnused)
         return true
     }
     var pages: PageLayout
         get() = PageLayout.decode(prefs.getString("pageCuts","") ?: "",prefs.getInt("pageIndex",0),prefs.getInt("pageOverlap",0))
-        set(value) { putPages(prefs.edit(),value).apply() }
+        set(value) {
+            val multi=multiCollection
+            if(multi!=null) updateCollection(multi.editCurrent(pages=value))
+            else putPages(prefs.edit(),value).apply()
+        }
     var opacity: Float
         get() = prefs.getFloat("opacity", 1f)
         set(value) { prefs.edit().putFloat("opacity", value.coerceIn(.1f,1f)).apply() }
     var crop: Crop
         get() = Crop(prefs.getFloat("left",0f),prefs.getFloat("top",0f),prefs.getFloat("right",0f),prefs.getFloat("bottom",0f)).normalized()
-        set(value) { putCrop(prefs.edit(),value).apply() }
+        set(value) {
+            val multi=multiCollection
+            if(multi!=null) updateCollection(multi.editCurrent(crop=value))
+            else putCrop(prefs.edit(),value).apply()
+        }
     var passThrough: Boolean
         get() = prefs.getBoolean("pass",false)
         set(value) { prefs.edit().putBoolean("pass",value).apply() }

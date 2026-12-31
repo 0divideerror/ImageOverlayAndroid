@@ -37,7 +37,7 @@ class OverlayService : Service() {
     private var root: FrameLayout? = null
     private var photo: ImageView? = null
     private var bitmap: Bitmap? = null
-    private var loadedRequest: PageRequest? = null
+    private var loadedRequest: RenderRequest? = null
     private var job: java.util.concurrent.Future<*>?=null
     private var close: TextView? = null
     private var navigation: LinearLayout? = null
@@ -60,31 +60,36 @@ class OverlayService : Service() {
         if(state.passThrough) return
         main.removeCallbacks(hideClose)
         close?.visibility=View.VISIBLE
-        updateNavigation(loadedRequest?.pages!=state.pages)
-        navigation?.visibility=if(state.pages.count>1) View.VISIBLE else View.GONE
+        updateNavigation(loadedRequest!=currentRequest())
+        navigation?.visibility=if(displayPageCount()>1) View.VISIBLE else View.GONE
         main.postDelayed(hideClose,2500L)
     }
     /** Update the localized page indicator and disable navigation beyond the first or last page. */
     private fun updateNavigation(loading: Boolean) {
-        val pages=state.pages
-        pageLabel?.text=localizedText(R.string.page_position,pages.index+1,pages.count)+if(loading) "…" else ""
-        previous?.isEnabled=pages.index>0
-        previous?.alpha=if(pages.index>0) 1f else .4f
-        nextPage?.isEnabled=pages.index<pages.count-1
-        nextPage?.alpha=if(pages.index<pages.count-1) 1f else .4f
+        val index=state.multiCollection?.pageIndex ?: state.pages.index
+        val count=displayPageCount()
+        pageLabel?.text=localizedText(R.string.page_position,index+1,count)+if(loading) "…" else ""
+        previous?.isEnabled=index>0
+        previous?.alpha=if(index>0) 1f else .4f
+        nextPage?.isEnabled=index<count-1
+        nextPage?.alpha=if(index<count-1) 1f else .4f
     }
+    /** Return the active presentation page count, retaining single-image behavior. */
+    private fun displayPageCount()=state.multiCollection?.pageCount ?: state.pages.count
+
     /** Move by a bounded page offset, preserve the window anchor and preferred width, and decode the next page. */
     private fun turnPage(delta: Int) {
         if(state.passThrough || !running) return
-        val old=state.pages
-        val next=old.withIndex(old.index+delta)
-        if(next==old) return
+        val collection=state.multiCollection
+        val index=collection?.pageIndex ?: state.pages.index
+        val next=(index+delta).coerceIn(0,displayPageCount()-1)
+        if(next==index) return
         // Keep the same anchor and intended width even if the next slice has another aspect ratio.
         lp?.let { p ->
             val preferred=state.geometry?.width ?: (screen().first*.6f).roundToInt()
             state.geometry=Geometry(p.x,p.y,preferred,p.height)
         }
-        state.pages=next
+        if(collection!=null) state.updateCollection(collection.withPage(next)) else state.pages=state.pages.withIndex(next)
         showCloseButton()
         loadCurrentPage()
     }
@@ -101,7 +106,7 @@ class OverlayService : Service() {
         previous?.contentDescription=localizedText(R.string.previous_page)
         nextPage?.contentDescription=localizedText(R.string.next_page)
         if(running) {
-            updateNavigation(loadedRequest?.pages!=state.pages)
+            updateNavigation(loadedRequest!=currentRequest())
             manager.notify(ID,notification())
         }
     }
@@ -128,8 +133,10 @@ class OverlayService : Service() {
         return START_NOT_STICKY
     }
     /** Snapshot the selection revision, crop, and page layout used to identify a decode request. */
-    private fun currentRequest(): PageRequest? =
-        state.selection?.let { PageRequest(it,state.crop,state.pages) }
+    private data class RenderRequest(val selection: ImageSelection,val page: PageRequest,val multi: CollectionRequest?)
+
+    private fun currentRequest(): RenderRequest? =
+        state.selection?.let { RenderRequest(it,PageRequest(it,state.crop,state.pages),state.multiCollection?.let { c -> CollectionRequest(it,c) }) }
     /** Decode or revalidate a page asynchronously and reject stale results before updating the window. */
     private fun loadCurrentPage() {
         val request=currentRequest() ?: return
@@ -138,8 +145,12 @@ class OverlayService : Service() {
         job?.cancel(true); worker.purge()
         job=worker.submit {
             val result=runCatching {
-                if(reuse) { checkImageReadable(applicationContext,request.selection.uri); null }
-                else loadPage(applicationContext,request)
+                if(reuse) {
+                    if(request.multi!=null) checkCollectionReadable(applicationContext,request.multi.collection)
+                    else checkImageReadable(applicationContext,request.selection.uri)
+                    null
+                } else if(request.multi!=null) loadCollectionPage(applicationContext,request.multi)
+                else loadPage(applicationContext,request.page)
             }
             main.post {
                 if(token!=generation || !running || currentRequest()!=request) {
@@ -198,7 +209,7 @@ class OverlayService : Service() {
     private fun applySettings(keepControls: Boolean=false) {
         val source=bitmap ?: return
         val aspect=source.width.toFloat()/source.height
-        val multiple=state.pages.count>1
+        val multiple=displayPageCount()>1
         val (sw,sh)=screen()
         val initialW=(sw*.6f).roundToInt()
         val saved=state.geometry
@@ -306,7 +317,7 @@ class OverlayService : Service() {
                     if(pinching && e.pointerCount>=2) {
                         val (sw,sh)=screen()
                         val aspect=startW.toFloat()/startH
-                        val multiple=state.pages.count>1
+                        val multiple=displayPageCount()>1
                         val size=fitOverlaySize(startW*span(e)/oldSpan,aspect,sw,sh,dp(if(multiple) 120 else 90),dp(if(multiple) 72 else 36))
                         val nw=size.width
                         val nh=size.height

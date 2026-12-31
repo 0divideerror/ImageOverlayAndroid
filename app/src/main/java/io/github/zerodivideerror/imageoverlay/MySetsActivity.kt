@@ -148,8 +148,8 @@ class MySetsActivity : Activity() {
         return getString(R.string.saved_at,date)
     }
     /** Format the page count using the localized plural or the unsplit-image label. */
-    private fun pageLabel(set: SavedSet)=if(set.pages.count==1) getString(R.string.no_pages)
-        else resources.getQuantityString(R.plurals.page_count,set.pages.count,set.pages.count)
+    private fun pageLabel(set: SavedSet)=if(set.pageCount==1) getString(R.string.no_pages)
+        else resources.getQuantityString(R.plurals.page_count,set.pageCount,set.pageCount)
     private inner class SetsAdapter: BaseAdapter() {
         var items: List<SavedSet> = emptyList()
         /** Return the number of currently filtered saved sets. */
@@ -188,6 +188,7 @@ class MySetsActivity : Activity() {
                     setTextColor(muted); setOnClickListener { detail(set) }
                     importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(6) })
+                if(set.collection!=null) addView(label(getString(R.string.collection_saved_count,set.collection.images.size),13).apply { setTextColor(muted) })
                 addView(label(pageLabel(set),13).apply {
                     setTextColor(muted); setOnClickListener { detail(set) }
                     importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -266,19 +267,23 @@ class MySetsActivity : Activity() {
         // Provider I/O can block; verify the source off the UI thread and recheck identity.
         saving=true; refresh()
         val ctx=applicationContext
+        val snapshot=state.multiCollection
         val target=WeakReference(this)
         val main=Handler(Looper.getMainLooper())
         saveJob=saveWorker.submit {
-            val readable=runCatching { checkImageReadable(ctx,selected.uri) }.isSuccess
-            main.post { target.get()?.completeSave(name,update,selected,original,readable) }
+            val readable=runCatching {
+                if(snapshot!=null) checkCollectionReadable(ctx,snapshot)
+                else checkImageReadable(ctx,selected.uri)
+            }.isSuccess
+            main.post { target.get()?.completeSave(name,update,selected,original,snapshot,readable) }
         }
         return true
     }
     /** Commit the set only if the image is readable and the captured selection and record are unchanged. */
-    private fun completeSave(name:String,update:Boolean,selected:ImageSelection,original:SavedSet?,readable:Boolean) {
+    private fun completeSave(name:String,update:Boolean,selected:ImageSelection,original:SavedSet?,snapshot:ImageCollection?,readable:Boolean) {
         if(isDestroyed || isFinishing) return
         saving=false; saveJob=null
-        val unchanged=state.selection==selected && hasCurrentImage() &&
+        val unchanged=state.selection==selected && state.multiCollection==snapshot && hasCurrentImage() &&
             state.savedSets.firstOrNull { it.name==name }==original
         val ok=readable && unchanged && (if(update) state.updateSet(name) else state.saveSet(name))
         toast(if(ok) R.string.set_saved else if(!readable) R.string.set_image_unavailable else R.string.set_save_error)
@@ -287,7 +292,7 @@ class MySetsActivity : Activity() {
     /** Confirm replacing the saved editing state, distinguishing same-image updates from source replacement. */
     private fun confirmUpdate(set:SavedSet) {
         if(!canSave()) return
-        val message=if(state.uri==set.uri) R.string.confirm_update_set else R.string.confirm_replace_set
+        val message=if(state.collection?.images?.map { it.uri }==(set.collection?.images?.map { it.uri } ?: listOf(set.uri))) R.string.confirm_update_set else R.string.confirm_replace_set
         showDialog(AlertDialog.Builder(this).setTitle(R.string.update_set)
             .setMessage(getString(message,set.name))
             .setNegativeButton(android.R.string.cancel,null)
@@ -324,7 +329,13 @@ class MySetsActivity : Activity() {
         val d=WeakReference(dialog); val p=WeakReference(preview); val m=WeakReference(message)
         // Only decode this selected card, at thumbnail size. No list-wide image I/O.
         detailJob=thumbnailWorker.submit {
-            val result=runCatching { loadImage(ctx,set.uri,320) }
+            val result=runCatching {
+                val collection=set.collection
+                if(collection!=null) {
+                    checkCollectionReadable(ctx,collection)
+                    loadCollectionPage(ctx,CollectionRequest(ImageSelection(collection.editor.uri,0),collection),320)
+                } else loadImage(ctx,set.uri,320)
+            }
             main.post {
                 val target=d.get(); val image=p.get(); val status=m.get()
                 if(target?.isShowing!=true || image==null || status==null) {
