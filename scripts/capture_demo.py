@@ -340,8 +340,76 @@ def capture_my_sets():
         raise AssertionError("Demo image picker did not open")
     shell("input keyevent KEYCODE_BACK")
 
+def trailer_note():
+    """Create a fictional, compact reference image for a real recipe browsing use case."""
+    image=Image.new("RGB",(900,500),"#f9f8ee")
+    d=ImageDraw.Draw(image)
+    regular="/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    bold="/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    d.rectangle((0,0,900,114),fill="#335e55")
+    d.text((42,30),"DINNER FOR TWO",font=ImageFont.truetype(bold,46),fill="white")
+    for i,label in enumerate(("2 eggs","300 g cooked rice","2 green onions","Soy sauce · sesame oil")):
+        y=138+i*77
+        d.rounded_rectangle((40,y+13,64,y+37),radius=5,outline="#335e55",width=3)
+        d.text((91,y),label,font=ImageFont.truetype(regular,44),fill="#23392d")
+    buf=io.BytesIO()
+    image.save(buf,format="PNG")
+    return buf.getvalue()
+
+
+def wait_browser_log(marker, timeout=12):
+    """Require the separate offline WebView to load or actually scroll its page."""
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        if marker in shell("logcat -d -s DemoBrowser:I '*:S'").decode():
+            return
+        time.sleep(.2)
+    raise AssertionError("Offline browser did not report "+marker)
+
+
+def capture_trailer():
+    """Film a quick, real cross-app use case separately from the tutorial and E2E assertions."""
+    browser="io.github.zerodivideerror.demo.browser/.BrowserActivity"
+    # Warm the independent WebView and prepare the reference before the camera rolls.
+    shell("logcat -c")
+    shell(f"am force-stop {browser.split('/')[0]}")
+    shell(f"am start -W -n {browser}")
+    wait_browser_log("page-ready")
+    seed_selection(trailer_note())
+    show=bounds("text","オーバーレイ表示")
+    with recording("trailer-raw.mp4",limit=35) as elapsed:
+        time.sleep(.3)
+        begin=elapsed()
+        tap_bounds(show)
+        time.sleep(.7)
+        shell(f"am start -W -n {browser}")
+        time.sleep(.6)
+        # Move the reference aside with a short real drag, then scroll the page behind it.
+        shell("input swipe 360 780 545 400 400")
+        time.sleep(.5)
+        p=wait_prefs("trailer overlay moved",lambda p: "x" in p and int(p["y"])<500)
+        shell("input swipe 80 1260 80 580 420")
+        time.sleep(.7)
+        shell("input swipe 80 1220 80 680 350")
+        time.sleep(.8)
+        # Hold the useful final state, rather than adding a slow outro.
+        time.sleep(.7)
+        end=elapsed()
+        wait_browser_log("page-scrolled")
+        assert b"ServiceRecord" in shell(f"dumpsys activity services {PKG}/io.github.zerodivideerror.imageoverlay.OverlayService")
+    raw=OUT/"trailer-raw.mp4"
+    # Remove encoder warm-up and validation time; no fabricated frames or UI.
+    subprocess.run(["ffmpeg","-v","error","-y","-ss",str(max(0,begin-.65)),"-i",str(raw),
+                    "-t",str(end-begin+.65),"-an","-c:v","libx264","-crf","23","-pix_fmt","yuv420p",
+                    "-movflags","+faststart",str(OUT/"trailer.mp4")],check=True)
+    render_gif(OUT/"trailer.mp4","trailer.gif")
+    raw.unlink()
+    assert (OUT/"trailer.mp4").stat().st_size>10000
+    print("PASS: trailer shows a real overlay above a separately scrolling offline WebView")
+
 if args.demo_only:
     capture_my_sets()
+    capture_trailer()
     print("PASS: verified public demo capture (independent of regression suite)")
     raise SystemExit(0)
 

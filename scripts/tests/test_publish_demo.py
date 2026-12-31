@@ -21,7 +21,7 @@ class DemoPublisherTest(unittest.TestCase):
         self.media.mkdir(parents=True)
         for name in ("README.md","README.en.md","docs/usage.ja.md","docs/usage.en.md"):
             shutil.copyfile(publish_demo.ROOT/name,self.root/name)
-        self.files={"demo.gif","demo.mp4"} | {
+        self.files={"demo.gif","demo.mp4","trailer.gif","trailer.mp4"} | {
             f for row in publish_demo.MEDIA for f in row[1:4] if f
         }
 
@@ -44,4 +44,6 @@ class DemoPublisherTest(unittest.TestCase):
         manifest=json.loads((self.media/"manifest.json").read_text())
         self.assertEqual(set(manifest["files"]),self.files)
         self.assertIn("demo/my-sets.gif",(self.root/"docs/usage.en.md").read_text())
-        self.assertIn("デモ",first.decode())
+        self.assertIn("trailer.gif",first.decode())
+        self.assertNotIn("crop.png",first.decode())
+        self.assertIn("crop.png",(self.root/"docs/usage.ja.md").read_text())

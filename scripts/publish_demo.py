@@ -30,7 +30,7 @@ def replace_section(path, key, content):
 
 def validate_media():
     """Ensure the complete capture exists before changing any documentation."""
-    files={"demo.gif","demo.mp4"} | {f for row in MEDIA for f in row[1:4] if f}
+    files={"demo.gif","demo.mp4","trailer.gif","trailer.mp4"} | {f for row in MEDIA for f in row[1:4] if f}
     for name in files:
         path=DEMO/name
         if not path.is_file() or path.stat().st_size<1000:
@@ -45,21 +45,18 @@ def publish():
     """Create a fully local media index and synchronize the two documentation languages."""
     files=validate_media()
     data={"schemaVersion":1,"source":"Android 15 emulator; actual debug app UI; synthetic fixture",
-          "uiLanguage":"ja","files":files,"media":[{"id":key,"screenshot":png,"animation":gif,"video":mp4,
+          "uiLanguage":"ja","files":files,"trailer":{"animation":"trailer.gif","video":"trailer.mp4","source":"Actual ImageOverlay overlay above a separate offline WebView with original demo article"},"media":[{"id":key,"screenshot":png,"animation":gif,"video":mp4,
                "caption":{"ja":ja,"en":en}} for key,png,gif,mp4,ja,en in MEDIA]}
     (DEMO/"manifest.json").write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     by_key={row[0]:row for row in MEDIA}
     for locale,readme,index in (("ja","README.md",4),("en","README.en.md",5)):
         is_ja=locale=="ja"
         guide=ROOT/f"docs/usage.{locale}.md"
-        summary="<p align=\"center\">\n"+"\n".join(
-            "  "+picture(by_key[k][1],by_key[k][index],"docs/demo/") for k in ("crop","overlay","sets")
-        )+"\n</p>\n\n"
-        summary+='<p align="center">\n  '+picture("demo.gif","操作デモ" if is_ja else "App demonstration","docs/demo/",320)+'\n</p>\n\n'
-        summary+=("[操作動画（MP4）](docs/demo/demo.mp4) · [マイセット動画](docs/demo/my-sets.mp4) · [操作別のデモ](docs/usage.ja.md)" if is_ja else
-                  "[Screen recording (MP4)](docs/demo/demo.mp4) · [My Sets recording](docs/demo/my-sets.mp4) · [Step-by-step demos](docs/usage.en.md)")
-        summary+="\n\n"+("Android 15エミュレーターの実際のアプリ画面です。画像はデモ用の架空のチェックリストです。" if is_ja else
-                             "Recorded from the actual Android 15 emulator app using a fictional checklist. UI labels in the recordings are Japanese.")
+        summary='<p align="center">\n  '+picture("trailer.gif","メモを見ながらブラウジング" if is_ja else "Browse with a reference image in view","docs/demo/",360)+'\n</p>\n\n'
+        summary+=("[トレーラー（MP4）](docs/demo/trailer.mp4) · [詳しい操作方法・スクリーンショット](docs/usage.ja.md)" if is_ja else
+                  "[Watch trailer (MP4)](docs/demo/trailer.mp4) · [Detailed guide and screenshots](docs/usage.en.md)")
+        summary+="\n\n"+("実際のAndroidエミュレーターで撮影。参考メモと閲覧ページは架空のデモ用素材です。" if is_ja else
+                             "Recorded on a real Android emulator. The reference note and offline web page use fictional demo content.")
         replace_section(ROOT/readme,"demo",summary)
         for section,keys in (("select",("empty",)),("crop",("crop","zoom")),("pages",("pages",)),("overlay",("overlay","controls","page2")),("sets",("sets","set-detail"))):
             parts=[]
