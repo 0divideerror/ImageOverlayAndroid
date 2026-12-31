@@ -1,0 +1,29 @@
+name: iOS Picture in Picture experiment
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [experiment/ios-pip]
+    paths:
+      - 'experiments/ios-pip/**'
+      - '.github/workflows/ios-pip-poc.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build simulator app (no Apple signing account)
+        run: bash experiments/ios-pip/build-simulator.sh "$RUNNER_TEMP/PiPProbe.app"
+      - name: Record PiP capability and cross-app appearance
+        run: bash experiments/ios-pip/run-simulator.sh "$RUNNER_TEMP/PiPProbe.app" "$RUNNER_TEMP/evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-pip-evidence
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: warn
