@@ -7,3 +7,10 @@ local.properties
 *.keystore
 *.p12
 *.apk
+
+# e2e framework (experimental; no device artifacts or credentials in git)
+e2e/node_modules/
+e2e/.e2e/
+e2e/.e2e-agent/
+e2e/.env*
+e2e/__pycache__/

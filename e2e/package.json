@@ -1,0 +1,21 @@
+{
+  "name": "imageoverlay-android-e2e",
+  "version": "1.0.0",
+  "description": "ImageOverlay Android experimental E2E tests",
+  "scripts": {
+    "test": "python3 fixture.py --check && e2e run",
+    "test:agent": "python3 fixture.py --check && e2e run --config e2e.agent.config.ts",
+    "list": "e2e list",
+    "list:agent": "e2e list --config e2e.agent.config.ts"
+  },
+  "type": "module",
+  "dependencies": {
+    "@ai-sdk/openai": "4.0.145",
+    "@e2e-dev/core": "0.26.1",
+    "@e2e-dev/mobile": "0.13.1",
+    "ai": "7.0.186",
+    "e2e": "0.26.1",
+    "zod": "4.6.7"
+  },
+  "private": true
+}

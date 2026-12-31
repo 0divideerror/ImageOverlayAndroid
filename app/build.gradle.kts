@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.zerodivideerror.imageoverlay"
         minSdk = 28
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.5.0"
+        versionCode = 10
+        versionName = "1.5.1"
     }
     signingConfigs {
         val signingPath = System.getenv("OVERLAY_KEYSTORE")

@@ -145,30 +145,39 @@ class MySetsActivity : Activity() {
             return LinearLayout(this@MySetsActivity).apply {
                 orientation=LinearLayout.VERTICAL; background=rounded(Color.WHITE,outline,14)
                 setPadding(dp(14),dp(12),dp(14),dp(10))
-                val info=LinearLayout(this@MySetsActivity).apply {
-                    orientation=LinearLayout.VERTICAL
-                    isClickable=true; isFocusable=true
-                    contentDescription=getString(R.string.open_set_action,set.name,dateLabel(set),pageLabel(set))
-                    setOnClickListener { detail(set) }
-                    val titleRow=LinearLayout(this@MySetsActivity).apply {
-                        orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
-                        addView(label(set.name,18,true),LinearLayout.LayoutParams(0,-2,1f))
-                        addView(ImageView(this@MySetsActivity).apply {
-                            setImageResource(R.drawable.ic_chevron); setColorFilter(green)
-                            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                        },LinearLayout.LayoutParams(dp(22),dp(22)))
-                    }
-                    addView(titleRow)
-                    addView(label(dateLabel(set),13).apply { setTextColor(muted) },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(6) })
-                    addView(label(pageLabel(set),13).apply { setTextColor(muted) },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(3) })
+                // Keep the rename control separate from the preview's accessibility target.
+                val titleRow=LinearLayout(this@MySetsActivity).apply {
+                    orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
+                    addView(label(set.name,18,true).apply {
+                        maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END
+                        isFocusable=true
+                        contentDescription=getString(R.string.open_set_action,set.name,dateLabel(set),pageLabel(set))
+                        setOnClickListener { detail(set) }
+                    },LinearLayout.LayoutParams(0,-2,1f))
+                    addView(icon(R.drawable.ic_edit,getString(R.string.rename_set_action,set.name),green) { nameDialog(set) },
+                        LinearLayout.LayoutParams(dp(48),dp(48)).apply { leftMargin=dp(8) })
+                    addView(ImageView(this@MySetsActivity).apply {
+                        setImageResource(R.drawable.ic_chevron); setColorFilter(green)
+                        scaleType=ImageView.ScaleType.CENTER_INSIDE
+                        setPadding(dp(12),dp(12),dp(12),dp(12))
+                        importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        setOnClickListener { detail(set) }
+                    },LinearLayout.LayoutParams(dp(48),dp(48)))
                 }
-                addView(info)
+                addView(titleRow)
+                addView(label(dateLabel(set),13).apply {
+                    setTextColor(muted); setOnClickListener { detail(set) }
+                    importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(6) })
+                addView(label(pageLabel(set),13).apply {
+                    setTextColor(muted); setOnClickListener { detail(set) }
+                    importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(3) })
                 addView(View(this@MySetsActivity).apply { setBackgroundColor(outline) },LinearLayout.LayoutParams(-1,dp(1).coerceAtLeast(1)).apply { topMargin=dp(10); bottomMargin=dp(8) })
                 val actions=LinearLayout(this@MySetsActivity).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.END or Gravity.CENTER_VERTICAL }
-                val rename=icon(R.drawable.ic_edit,getString(R.string.rename_set_action,set.name),green) { nameDialog(set) }
                 val update=icon(R.drawable.ic_update,getString(R.string.update_set_action,set.name),green) { confirmUpdate(set) }.apply { isEnabled=canSave(); alpha=if(isEnabled) 1f else .4f }
                 val delete=icon(R.drawable.ic_delete,getString(R.string.delete_set_action,set.name),0xFF9D3D39.toInt()) { confirmDelete(set) }
-                for(action in listOf(rename,update,delete)) actions.addView(action,LinearLayout.LayoutParams(dp(48),dp(48)).apply { leftMargin=dp(8) })
+                for(action in listOf(update,delete)) actions.addView(action,LinearLayout.LayoutParams(dp(48),dp(48)).apply { leftMargin=dp(8) })
                 addView(actions)
             }
         }

@@ -6,7 +6,7 @@ Android用のシンプルな画像オーバーレイアプリです。攻略メ�
 
 ![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.5.0-335E55)
+![Version](https://img.shields.io/badge/version-1.5.1-335E55)
 ![License](https://img.shields.io/badge/license-non--commercial-blue)
 
 ## デモ
@@ -118,3 +118,7 @@ Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-
 ただし、アプリを動画・配信・記事などに映すことや、その制作で利用することは、当該コンテンツが広告やスポンサー等で収益化されていても許可します。アプリ自体の収益化は含みません。ソフトウェアの商用利用には著作権者の別途書面による許可が必要です。
 
 正式な利用条件は英語のLICENSEを参照してください。
+
+### e2e フレームワーク（PoC）
+
+既存のADBテストとは別に、[e2e](https://github.com/e2e-inc/e2e) によるAndroid UIテストを試験導入しました。標準はAPIキー不要のロケーター方式で、自然言語操作はローカルで任意に試せます。詳細は [e2e/README.md](e2e/README.md) を参照してください。
