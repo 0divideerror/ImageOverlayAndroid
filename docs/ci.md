@@ -86,6 +86,6 @@ AVDのQuick Bootキャッシュは、正確なSDKパッケージ、CPU特徴、O
 
 ### マイセットの試験移行
 
-`Saved set UI Automator pilot` は `ci/ui-automator-pilot` へのpushまたは手動実行専用。通常の必須回帰・配布条件には含めない。API 35の使い捨てAVDに同一ビルドのpreview APKとテストAPKを導入し、各回で編集済み画像を再生成する。AndroidX UI Automator 2.4.1（idle上限100ms）→従来のADB XML方式→ADB→AndroidXの順に、保存・解除・復元を行う。試験ビルドだけ -PuiPilot でcompileSdk 36を使い、targetSdkは変更しない。
+`Saved set UI Automator pilot` は `ci/ui-automator-pilot` をheadとする同一リポジトリ内のPRまたは手動実行専用。通常の必須回帰・配布条件には含めない。API 35の使い捨てAVDに同一ビルドのpreview APKとテストAPKを導入し、各回で編集済み画像を再生成する。AndroidX UI Automator 2.4.1（idle上限100ms）→従来のADB XML方式→ADB→AndroidXの順に、保存・解除・復元を行う。試験ビルドだけ -PuiPilot でcompileSdk 36を使い、targetSdkは変更しない。
 
 計測区間は起動から復元後の選択表示までで、AndroidXのinstrumentation起動・終了を含む。fixture生成と事後の永続状態確認は除外。両方式で保存セットと復元結果のURI・crop・ページ境界・ページ位置・重なり、元画像の存在、オーバーレイ停止を検証する。全試行の結果はresults.jsonとジョブサマリーを参照。各2回は初期比較用で、安定性の判断には継続計測が必要。既存の検索・更新・削除等は従来の必須テストに残す。
