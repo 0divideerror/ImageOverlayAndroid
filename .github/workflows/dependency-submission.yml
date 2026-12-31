@@ -21,6 +21,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Read Gradle version
+        id: gradle-version
+        run: echo "version=$(cat gradle-version.txt)" >> "$GITHUB_OUTPUT"
       - uses: gradle/actions/dependency-submission@v4
         with:
-          gradle-version: '8.11.1'
+          gradle-version: ${{ steps.gradle-version.outputs.version }}

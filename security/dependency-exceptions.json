@@ -1,0 +1,11 @@
+[
+  {
+    "ecosystem": "PyPI",
+    "package": "pillow",
+    "version": "13.0.0",
+    "advisory": "GHSA-rr9w-vmjp-9cg9",
+    "scope": "ci-fixture",
+    "expires": "2027-01-31",
+    "reason": "No patched version in the 2026-12-31 OSV report. Only synthetic CI fixture drawing; ImageMath is not used. Not packaged in the Android app. Recheck for updates before expiry."
+  }
+]
