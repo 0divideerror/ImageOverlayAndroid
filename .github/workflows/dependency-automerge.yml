@@ -9,6 +9,9 @@ permissions:
   contents: write
   pull-requests: write
   actions: read
+concurrency:
+  group: imageoverlay-merge-main
+  cancel-in-progress: false
 jobs:
   merge:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.actor.login == 'dependabot[bot]'

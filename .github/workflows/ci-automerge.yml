@@ -1,0 +1,40 @@
+name: Merge approved PRs after CI
+
+# Every event runs trusted main code only. No PR checkout, artifact or script.
+on:
+  workflow_run:
+    workflows: [Android CI, Formal specification (Lean 4)]
+    types: [completed]
+  pull_request_target:
+    types: [labeled, ready_for_review]
+    branches: [main]
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ci-automerge.yml', 'scripts/ci_automerge.py']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: imageoverlay-merge-main
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate all required jobs and exact PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 scripts/ci_automerge.py

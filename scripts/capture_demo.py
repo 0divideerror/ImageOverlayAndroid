@@ -39,22 +39,41 @@ def swipe(x, y, x2, y2):
     """Swipe between screen coordinates at a fixed duration."""
     shell(f"input swipe {round(x)} {round(y)} {round(x2)} {round(y2)} 850")
 
+def try_ui_hierarchy(path="/sdcard/window.xml"):
+    """Return a fresh UI hierarchy, or None while Android has no usable accessibility root."""
+    # uiautomator can report a null root yet exit successfully. Remove any
+    # previous dump so a stale snapshot cannot accidentally satisfy an assertion.
+    shell(f"rm -f {path}")
+    try:
+        shell(f"uiautomator dump {path}")
+        root = ET.fromstring(shell(f"cat {path}"))
+    except (subprocess.CalledProcessError, ET.ParseError):
+        return None
+    if root.tag != "hierarchy" or next(root.iter("node"), None) is None:
+        return None
+    return root
+
+
 def bounds(attr, value, prefix=False, clickable=False, enabled=False, focused=False):
     """Poll the accessibility hierarchy for the matching attribute and return its screen bounds."""
     for _ in range(6):
-        shell("uiautomator dump /sdcard/window.xml")
-        root = ET.fromstring(shell("cat /sdcard/window.xml"))
+        root = try_ui_hierarchy()
+        if root is None:
+            time.sleep(1)
+            continue
         for node in root.iter("node"):
             if (node.get(attr,"").startswith(value) if prefix else node.get(attr)==value) and (not clickable or node.get("clickable")=="true") and (not enabled or node.get("enabled")=="true") and (not focused or node.get("focused")=="true"):
                 return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
         time.sleep(1)
-    raise RuntimeError(f"UI element not found: {value}; visible UI: " + str([(n.get("text"), n.get("content-desc"), n.get("enabled")) for n in root.iter("node") if n.get("text") or n.get("content-desc")]))
+    raise RuntimeError(f"UI element not found: {value}; visible UI: " + str([(n.get("text"), n.get("content-desc"), n.get("enabled")) for n in (root.iter("node") if root is not None else ()) if n.get("text") or n.get("content-desc")]))
 
 def toggle_bounds(name, text, enabled=True):
     """Wait for the named overlay toggle to have the expected text and enabled state."""
     for _ in range(10):
-        shell("uiautomator dump /sdcard/window.xml")
-        root = ET.fromstring(shell("cat /sdcard/window.xml"))
+        root = try_ui_hierarchy()
+        if root is None:
+            time.sleep(1)
+            continue
         for node in root.iter("node"):
             if (node.get("resource-id", "").endswith(":id/overlay_toggle_" + name)
                 and node.get("text") == text and node.get("enabled") == str(enabled).lower()):
@@ -441,9 +460,8 @@ for _ in range(20):
     if any("documentsui" in line.lower() for line in resumed):
         # Wait for a real interactive hierarchy; a resumed Activity alone can
         # still be blocked on provider initialization.
-        shell("uiautomator dump /sdcard/picker.xml")
-        picker=ET.fromstring(shell("cat /sdcard/picker.xml"))
-        if any("documentsui" in n.get("package","").lower() and n.get("enabled")=="true" and n.get("clickable")=="true" for n in picker.iter("node")):
+        picker = try_ui_hierarchy("/sdcard/picker.xml")
+        if picker is not None and any("documentsui" in n.get("package","").lower() and n.get("enabled")=="true" and n.get("clickable")=="true" for n in picker.iter("node")):
             break
     time.sleep(.5)
 else:
