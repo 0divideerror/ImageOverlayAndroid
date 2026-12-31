@@ -19,6 +19,7 @@ class SelectionTest {
             when(name) {
                 "getString", "getInt", "getLong", "getFloat", "getBoolean" -> values[args[0]] ?: args[1]
                 "contains" -> values.containsKey(args[0])
+                "getAll" -> values.toMap()
                 "edit" -> editor()
                 else -> error("Unexpected preference call: $name")
             }
@@ -329,5 +330,32 @@ class SelectionTest {
         assertTrue(released.isEmpty())
         assertTrue(state.deleteSet("set"))
         assertEquals(listOf("content://image/1"),released)
+    }
+
+    /** A saved collection holds every grant, and failed membership writes release none. */
+    @Test fun `collection selection stores and releases all shared grants safely`() {
+        val storage=Preferences()
+        val released=mutableListOf<String>()
+        val state=OverlayState(storage.prefs){released.add(it)}
+        val a="content://image/1"; val b="content://image/2"; val c="content://image/3"
+        state.selectImage(a)
+        val collection=ImageCollection.single(a).append(listOf(b))!!
+        assertTrue(state.replaceCollection(collection))
+        state.crop=Crop(.2f)
+        assertTrue(state.saveSet("both",100))
+        assertEquals(setOf(a,b),state.savedSets.single().references)
+        assertEquals(Crop(.2f),state.multiCollection!!.editor.crop)
+        storage.failNextCommit=true
+        assertFalse(state.replaceCollection(ImageCollection.single(c)))
+        assertEquals(setOf(a,b),state.collection!!.uris)
+        assertTrue(released.isEmpty())
+        assertTrue(state.replaceCollection(ImageCollection.single(c)))
+        assertTrue(released.isEmpty())
+        assertTrue(state.restoreSet("both"))
+        assertEquals(listOf(c),released)
+        assertTrue(state.clearSelection())
+        assertEquals(listOf(c),released)
+        assertTrue(state.deleteSet("both"))
+        assertEquals(setOf(a,b,c),released.toSet())
     }
 }

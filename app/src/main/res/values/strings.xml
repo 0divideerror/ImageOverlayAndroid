@@ -114,4 +114,20 @@
     <string name="about_license_summary">PolyForm Noncommercial 1.0.0 ＋ ImageOverlay 追加条項です。個人利用や許諾範囲内の非商用の改変・再配布が可能です。アプリ自体の販売、広告付き派生版、その他の商用利用・配布は、別途書面による許可が必要です。\n\n動画、配信、記事等で本アプリを利用・紹介することは、コンテンツ自体が広告・スポンサーなどで収益化されていても許可されます。アプリそのものの収益化は対象外です。\n\nこの説明は要約です。正式な利用条件は以下の英語原文をご確認ください。</string>
     <string name="about_license_full">ライセンス全文（英語原文）</string>
     <string name="about_license_unavailable">ライセンスを読み込めませんでした。配布元の LICENSE を確認してください。</string>
+    <string name="manage_images">画像の管理</string>
+    <string name="add_images">画像を追加</string>
+    <string name="manage_images_count">画像の管理 (%1$d/%2$d)</string>
+    <string name="collection_limit">選択できる画像は最大16枚です。</string>
+    <string name="loading_collection">画像を確認しています…</string>
+    <string name="individual_pages">画像ごとにページ送り</string>
+    <string name="joined_display">縦に連結して表示</string>
+    <string name="collection_mode">複数画像の表示方法</string>
+    <string name="joined_page_count">連結後のページ数：%1$d</string>
+    <string name="collection_item">画像 %1$d：%2$s</string>
+    <string name="move_image_up">画像 %1$dを上へ</string>
+    <string name="move_image_down">画像 %1$dを下へ</string>
+    <string name="remove_image">画像を除外</string>
+    <string name="remove_image_number">画像 %1$dを除外</string>
+    <string name="close_dialog">閉じる</string>
+    <string name="collection_saved_count">画像 %1$d枚</string>
 </resources>

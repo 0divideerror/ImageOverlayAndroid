@@ -23,6 +23,10 @@ class MainActivity : Activity() {
     private lateinit var clearImage: ImageButton
     private lateinit var resetCrop: ImageButton
     private lateinit var selectionActions: LinearLayout
+    private lateinit var changeImage: Button
+    private var collectionJob: java.util.concurrent.Future<*>?=null
+    private var collectionTicket=0
+    private var pendingGrants=emptySet<String>()
     private lateinit var overlayToggle: Button
     private lateinit var bottomOverlayToggle: Button
     private var startRequested=false
@@ -108,7 +112,8 @@ class MainActivity : Activity() {
         }
         body.addView(preview,spacing(-1,dp(320),14))
         selectionActions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-        selectionActions.addView(button(getString(R.string.change_image),false) { pick() },LinearLayout.LayoutParams(0,dp(48),1f))
+        changeImage=button(getString(R.string.change_image),false) { selectionMenu() }
+        selectionActions.addView(changeImage,LinearLayout.LayoutParams(0,dp(48),1f))
         clearImage=warningIcon(R.drawable.ic_delete,R.string.clear_selection) { clearSelection(R.string.selection_cleared) }
         resetCrop=warningIcon(R.drawable.ic_reset_crop,R.string.reset_crop) { state.crop=Crop(); updatePreview(); refreshOverlay() }
         for(icon in listOf(clearImage,resetCrop)) selectionActions.addView(icon,LinearLayout.LayoutParams(dp(48),dp(48)).apply { leftMargin=dp(8) })
@@ -170,6 +175,7 @@ class MainActivity : Activity() {
     }
     /** Open the saved-set screen with the revision of the currently decoded selection. */
     private fun showMySets() {
+        cancelCollectionLoad()
         cancelSavedSetLoad()
         @Suppress("DEPRECATION")
         startActivityForResult(Intent(this,MySetsActivity::class.java)
@@ -203,7 +209,7 @@ class MainActivity : Activity() {
         val activity=java.lang.ref.WeakReference(this)
         val main=Handler(Looper.getMainLooper())
         savedSetJob=worker.submit {
-            val result=runCatching { loadImage(ctx,set.uri,1024) }
+            val result=runCatching { set.collection?.let { checkCollectionReadable(ctx,it) }; loadImage(ctx,set.uri,1024) }
             main.post {
                 val target=activity.get()
                 if(target==null) result.getOrNull()?.recycle()
@@ -300,38 +306,188 @@ class MainActivity : Activity() {
     /** Preserve the pending overlay-show request across activity recreation. */
     override fun onSaveInstanceState(outState:Bundle) { outState.putBoolean("pendingShow",pendingShow); super.onSaveInstanceState(outState) }
     /** Launch the system document picker with persistable read access to images. */
-    private fun pick() {
+    private fun pick(append: Boolean=false) {
+        cancelCollectionLoad()
         cancelSavedSetLoad()
         @Suppress("DEPRECATION")
         try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             type="image/*"; addCategory(Intent.CATEGORY_OPENABLE)
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        },100) } catch(e: Exception) { setStatus(R.string.picker_error) }
+        },if(append) 103 else 100) } catch(e: Exception) { setStatus(R.string.picker_error) }
     }
     /** Process the selected document, saved-set result, or overlay permission result. */
     @Deprecated("Activity result API")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
-        if(requestCode==100 && resultCode==RESULT_OK) {
-            val uri=data?.data ?: return
-            if(uri.scheme!="content" || uri.authority.isNullOrBlank()) {
-                setStatus(R.string.image_rejected); return
-            }
-            try {
-                contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch(e:SecurityException) {
-                Toast.makeText(this,getString(R.string.image_access_error),Toast.LENGTH_LONG).show(); return
-            }
-            discardPreview()
-            state.selectImage(uri.toString())
-            updatePreview()
-            loadPreview()
+        if(requestCode in listOf(100,103) && resultCode==RESULT_OK) {
+            acceptDocuments(data,requestCode==103)
         } else if(requestCode==MySetsActivity.REQUEST && resultCode==RESULT_OK) {
             requestedSetName=data?.getStringExtra(MySetsActivity.EXTRA_NAME)
         } else if(requestCode==101) {
             if(!Settings.canDrawOverlays(this)) { pendingShow=false; updateOverlayToggle(); setStatus(R.string.permission_denied) }
         }
     }
+    /** Offer replacement, append and management without consuming extra editor space. */
+    private fun selectionMenu() {
+        val actions=arrayOf(getString(R.string.change_image),getString(R.string.add_images),getString(R.string.manage_images))
+        android.app.AlertDialog.Builder(this).setTitle(R.string.manage_images).setItems(actions) { _,index ->
+            when(index) { 0 -> pick(); 1 -> pick(true); else -> manageImages() }
+        }.show()
+    }
+
+    /** Cancel stale collection validation and release only grants not retained elsewhere. */
+    private fun cancelCollectionLoad() {
+        collectionTicket++
+        collectionJob?.cancel(true); collectionJob=null; worker.purge()
+        pendingGrants.forEach(state::abandonGrant); pendingGrants=emptySet()
+    }
+
+    /** Obtain all grants, reject invalid or oversized batches, and validate before replacing the editor. */
+    private fun acceptDocuments(data: Intent?,append: Boolean) {
+        val selected=linkedSetOf<Uri>()
+        data?.clipData?.let { clip ->
+            if(clip.itemCount>ImageCollection.MAX_IMAGES) { setStatus(R.string.collection_limit); return }
+            for(i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let(selected::add)
+        }
+        data?.data?.let(selected::add)
+        if(selected.isEmpty()) return
+        val uris=selected.map(Uri::toString)
+        if(selected.any { it.scheme!="content" || it.authority.isNullOrBlank() } || uris.any { !ImageCollection.validUri(it) }) {
+            setStatus(R.string.image_rejected); return
+        }
+        val previous=state.selection
+        val next=if(append && state.collection!=null) state.collection!!.append(uris)
+            else runCatching { ImageCollection.create(uris.map { CollectionImage(it) }) }.getOrNull()
+        if(next==null) { setStatus(R.string.collection_limit); return }
+        cancelCollectionLoad()
+        val acquired=mutableSetOf<String>()
+        try {
+            selected.forEach { uri ->
+                contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                acquired.add(uri.toString())
+            }
+        } catch(e: Exception) {
+            acquired.forEach(state::abandonGrant)
+            setStatus(R.string.image_access_error); return
+        }
+        // Preserve the existing editor until validation has succeeded for every selected source.
+        pendingGrants=acquired.toSet()
+        val ticket=++collectionTicket
+        val target=java.lang.ref.WeakReference(this)
+        val ctx=applicationContext
+        val main=Handler(Looper.getMainLooper())
+        val legacySingle=!append && selected.size==1 && state.multiCollection==null
+        setStatus(R.string.loading_collection)
+        collectionJob=worker.submit {
+            val result=runCatching { checkCollectionReadable(ctx,next) }
+            main.post { target.get()?.completeCollectionLoad(ticket,previous,next,legacySingle,append,result) }
+        }
+    }
+
+    /** Accept only the still-current validated batch and clean up uncommitted grants on every outcome. */
+    private fun completeCollectionLoad(ticket: Int,previous: ImageSelection?,next: ImageCollection,legacySingle: Boolean,
+                                       append: Boolean,result: Result<Unit>) {
+        if(ticket!=collectionTicket || isDestroyed || isFinishing) return
+        collectionJob=null
+        val grants=pendingGrants; pendingGrants=emptySet()
+        if(previous!=state.selection || result.isFailure) {
+            grants.forEach(state::abandonGrant)
+            setStatus(if(result.exceptionOrNull() is OutOfMemoryError) R.string.preview_memory_error else R.string.image_rejected)
+            return
+        }
+        val applied=if(legacySingle) state.selectImage(next.editor.uri) else state.replaceCollection(next,resetGeometry=!append)
+        grants.forEach(state::abandonGrant)
+        if(!applied) { setStatus(R.string.set_write_error); return }
+        discardPreview(); loadPreview()
+    }
+
+    /** Persist a collection edit and reload the selected source if its revision changed. */
+    private fun applyCollectionEdit(next: ImageCollection): Boolean {
+        val old=state.multiCollection
+        val applied=if(old!=null && next.uris==old.uris && next.editor.uri==old.editor.uri)
+            state.updateCollection(next) else state.replaceCollection(next)
+        if(!applied) { setStatus(R.string.set_write_error); return false }
+        if(bitmapSelection!=state.selection) { discardPreview(); loadPreview() }
+        else { updatePreview(); refreshOverlay() }
+        return true
+    }
+
+    /** List selected images in display order, with independent editing, movement, deletion and presentation controls. */
+    private fun manageImages() {
+        val collection=state.collection ?: return
+        val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(6),dp(16),dp(16)) }
+        val scroll=ScrollView(this).apply { addView(body) }
+        val dialog=android.app.AlertDialog.Builder(this).setTitle(R.string.manage_images).setView(scroll)
+            .setNegativeButton(R.string.close_dialog,null).create()
+        val modes=CollectionMode.entries
+        val modeLabels=arrayOf(getString(R.string.individual_pages),getString(R.string.joined_display))
+        val mode=Spinner(this).apply {
+            adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,modeLabels)
+            setSelection(modes.indexOf(collection.mode))
+            contentDescription=getString(R.string.collection_mode)
+        }
+        body.addView(mode,LinearLayout.LayoutParams(-1,dp(48)))
+        mode.onItemSelectedListener=object: AdapterView.OnItemSelectedListener {
+            /** Ignore initial selection; apply a new presentation without changing crops. */
+            override fun onItemSelected(parent: AdapterView<*>?,view: View?,position: Int,id: Long) {
+                if(modes[position]==state.collection?.mode) return
+                if(applyCollectionEdit(collection.withMode(modes[position]))) { dialog.dismiss(); manageImages() }
+            }
+            /** A spinner with no selection does not edit the collection. */
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        if(collection.mode==CollectionMode.JOINED) {
+            val joined=collection.joinedPages
+            body.addView(label(getString(R.string.joined_page_count,joined.count),15,true))
+            val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+            for(delta in listOf(-1,1)) {
+                row.addView(button(if(delta<0) "−" else "＋",false) {
+                    val current=state.collection ?: return@button
+                    if(applyCollectionEdit(current.withJoinedPages(PageLayout.even(current.joinedPages.count+delta).withOverlap(current.joinedPages.overlapPercent)))) {
+                        dialog.dismiss(); manageImages()
+                    }
+                }.apply { contentDescription=getString(if(delta<0) R.string.remove_page else R.string.add_page)
+                    isEnabled=if(delta<0) joined.count>1 else joined.count<PageLayout.MAX_PAGES },LinearLayout.LayoutParams(0,dp(44),1f))
+            }
+            body.addView(row)
+            if(joined.count>1) {
+                val overlap=label(getString(R.string.page_overlap_value,joined.overlapPercent),13)
+                body.addView(overlap)
+                body.addView(SeekBar(this).apply {
+                    max=PageLayout.MAX_OVERLAP; progress=joined.overlapPercent
+                    contentDescription=getString(R.string.page_overlap)
+                    setOnSeekBarChangeListener(onSeek({ value ->
+                        overlap.text=getString(R.string.page_overlap_value,value)
+                    }, {
+                        state.collection?.let { current -> applyCollectionEdit(current.withJoinedPages(current.joinedPages.withOverlap(progress))) }
+                    }))
+                })
+            }
+        }
+        for((i,image) in collection.images.withIndex()) {
+            val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+            val name=Uri.parse(image.uri).lastPathSegment.orEmpty().substringAfterLast('/').takeLast(32)
+            row.addView(button(getString(R.string.collection_item,i+1,name),i==collection.editIndex) {
+                val current=state.collection ?: return@button
+                if(applyCollectionEdit(current.edit(i))) dialog.dismiss()
+            }.apply { maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END },LinearLayout.LayoutParams(0,dp(56),1f))
+            for(delta in listOf(-1,1)) row.addView(button(if(delta<0) "↑" else "↓",false) {
+                val current=state.collection ?: return@button
+                if(applyCollectionEdit(current.move(i,i+delta))) { dialog.dismiss(); manageImages() }
+            }.apply { isEnabled=i+delta in collection.images.indices; contentDescription=getString(if(delta<0) R.string.move_image_up else R.string.move_image_down,i+1) },LinearLayout.LayoutParams(dp(44),dp(48)))
+            row.addView(warningIcon(R.drawable.ic_delete,R.string.remove_image) {
+                val current=state.collection ?: return@warningIcon
+                val next=current.remove(i)
+                if(next==null) { dialog.dismiss(); clearSelection(R.string.selection_cleared) }
+                else if(applyCollectionEdit(next)) { dialog.dismiss(); manageImages() }
+            }.apply { contentDescription=getString(R.string.remove_image_number,i+1) },LinearLayout.LayoutParams(dp(44),dp(48)))
+            body.addView(row,spacing(-1,dp(60),4))
+        }
+        body.addView(button(getString(R.string.add_images),false) { dialog.dismiss(); pick(true) })
+        dialog.show()
+    }
+
     /** Stop a running or pending overlay, or request a new one. */
     private fun toggleOverlay() {
         if(OverlayService.running || pendingShow || startRequested) {
@@ -412,9 +568,10 @@ class MainActivity : Activity() {
     }
     /** Stop the overlay, clear the current image reference, and display the supplied status message. */
     private fun clearSelection(message: Int) {
+        cancelCollectionLoad()
         pendingShow=false; startRequested=false
         stopService(Intent(this,OverlayService::class.java))
-        state.clearSelection()
+        if(state.selection!=null && !state.clearSelection()) { setStatus(R.string.set_write_error); return }
         discardPreview()
         setStatus(message)
     }
@@ -425,13 +582,15 @@ class MainActivity : Activity() {
         loadingSelection=selection
         val ticket=++generation
         val reuse=bitmapSelection==selection && bitmap!=null
+        val collection=state.multiCollection
         job?.cancel(true); worker.purge()
         val ctx=applicationContext
         val activity=java.lang.ref.WeakReference(this)
         val main=Handler(Looper.getMainLooper())
         job=worker.submit {
             val result=runCatching {
-                if(reuse) { checkImageReadable(ctx,selection.uri); null }
+                if(collection!=null) checkCollectionReadable(ctx,collection)
+                if(reuse) { if(collection==null) checkImageReadable(ctx,selection.uri); null }
                 else loadImage(ctx,selection.uri,1024)
             }
             main.post {
@@ -528,6 +687,8 @@ class MainActivity : Activity() {
         pageMinus.alpha=if(pageMinus.isEnabled) 1f else .45f
         pagePlus.alpha=if(pagePlus.isEnabled) 1f else .45f
         selectionActions.visibility=if(state.uri!=null) View.VISIBLE else View.GONE
+        changeImage.text=state.multiCollection?.let { getString(R.string.manage_images_count,it.editIndex+1,it.images.size) }
+            ?: getString(R.string.change_image)
         clearImage.isEnabled=state.uri!=null
         clearImage.alpha=if(clearImage.isEnabled) 1f else .45f
         resetCrop.isEnabled=state.uri!=null
@@ -582,6 +743,7 @@ class MainActivity : Activity() {
     }
     /** Cancel set loading and unregister observers to avoid retaining the stopped activity. */
     override fun onStop() {
+        cancelCollectionLoad()
         cancelSavedSetLoad()
         OverlayService.removeRunningObserver(overlayObserver)
         getSharedPreferences("overlay",MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(selectionListener)
@@ -589,6 +751,7 @@ class MainActivity : Activity() {
     }
     /** Invalidate asynchronous image work, shut down both executors, and detach the preview. */
     override fun onDestroy() {
+        cancelCollectionLoad()
         cancelSavedSetLoad()
         generation++; job?.cancel(true); worker.shutdownNow()
         tileGeneration++; tileJob?.cancel(true); tileWorker.shutdownNow()
