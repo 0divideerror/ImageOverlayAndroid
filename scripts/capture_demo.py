@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Capture real ImageOverlay debug-app pixels on a clean Android emulator."""
 import argparse
+import base64
+import contextlib
 import io
 import pathlib
 import re
@@ -12,8 +14,11 @@ from PIL import Image, ImageDraw, ImageFont
 PKG = "io.github.zerodivideerror.imageoverlay.preview"
 OUT = pathlib.Path("docs/demo")
 parser=argparse.ArgumentParser(description="Run Android E2E tests on a disposable emulator")
-parser.add_argument("--e2e-only",action="store_true",help="Skip screenshot and video recording")
-E2E_ONLY=parser.parse_args().e2e_only
+modes=parser.add_mutually_exclusive_group()
+modes.add_argument("--e2e-only",action="store_true",help="Skip screenshot and video recording")
+modes.add_argument("--demo-only",action="store_true",help="Capture verified demo operations without the independent regression suite")
+args=parser.parse_args()
+E2E_ONLY=args.e2e_only
 if not E2E_ONLY:
     OUT.mkdir(parents=True, exist_ok=True)
 
@@ -81,6 +86,54 @@ def pref_values():
     """Read persisted debug-app overlay settings from the emulator."""
     root = ET.fromstring(shell(f"run-as {PKG} cat shared_prefs/overlay.xml"))
     return {e.get("name"): e.get("value", e.text) for e in root}
+
+def wait_prefs(description, predicate, timeout=15):
+    """Wait for on-disk asynchronous preferences before asserting state."""
+    deadline=time.monotonic()+timeout
+    last=pref_values()
+    while not predicate(last) and time.monotonic()<deadline:
+        time.sleep(.2)
+        last=pref_values()
+    assert predicate(last), f"{description}: {last}"
+    return last
+
+def saved_cuts(prefs, name):
+    """Read the actual named snapshot's page boundaries from the persisted v2 record."""
+    encoded=base64.urlsafe_b64encode(name.encode()).decode().rstrip("=")
+    for line in (prefs.get("savedSets") or "").splitlines():
+        fields=line.split("|")
+        if len(fields)==11 and fields[0]=="v2" and fields[1]==encoded:
+            return fields[7]
+    return None
+
+def render_gif(source, name, start=None, end=None):
+    """Encode a web-friendly GIF from actual captured frames, optionally selecting an operation."""
+    cmd=["ffmpeg","-v","error","-y"]
+    if start is not None: cmd += ["-ss",str(max(0,start))]
+    cmd += ["-i",str(source)]
+    if end is not None: cmd += ["-t",str(max(1,end-(start or 0)))]
+    cmd += ["-filter_complex","[0:v]fps=8,scale=360:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse",
+            "-loop","0",str(OUT/name)]
+    subprocess.run(cmd,check=True)
+    with Image.open(OUT/name) as image:
+        assert getattr(image,"n_frames",0)>1, f"{name}: no animation"
+
+@contextlib.contextmanager
+def recording(filename, limit=90):
+    """Record and retain a real emulator video, stopping the encoder even on an error."""
+    remote="/sdcard/"+filename
+    shell(f"rm -f {remote}")
+    proc=subprocess.Popen(["adb","shell","screenrecord","--bit-rate","1800000","--time-limit",str(limit),remote])
+    started=time.monotonic()
+    try:
+        time.sleep(1.5)
+        yield lambda: time.monotonic()-started
+    finally:
+        shell("pkill -INT screenrecord || true")
+        proc.wait(timeout=20)
+        adb("pull",remote,str(OUT/filename))
+        shell(f"rm -f {remote}")
+        assert (OUT/filename).stat().st_size>10000, f"{filename}: empty recording"
 
 def screenshot(name):
     """Capture and validate an emulator screenshot unless running tests only."""
@@ -154,13 +207,17 @@ plus = bounds("content-desc","ページ数を増やす")
 zoom_plus = bounds("content-desc","プレビュー拡大")
 zoom_reset = bounds("text","全体表示")
 time.sleep(1)
-record = None if E2E_ONLY else subprocess.Popen(["adb", "shell", "screenrecord", "--bit-rate", "2500000",
-                           "--time-limit", "45", "/sdcard/imageoverlay-demo.mp4"])
+record = None if E2E_ONLY else subprocess.Popen(["adb", "shell", "screenrecord", "--bit-rate", "1800000",
+                           "--time-limit", "90", "/sdcard/imageoverlay-demo.mp4"])
+started=time.monotonic()
+marks={}
 try:
     time.sleep(1.5)
+    marks["crop_start"]=time.monotonic()-started
     swipe(center_x, image_top, center_x, image_top + 260*scale)
     time.sleep(1)
     assert float(pref_values().get("top", 0)) > .10, "Crop did not change"
+    marks["pages_start"]=time.monotonic()-started
     for _ in range(2):
         tap((plus[0]+plus[2])/2,(plus[1]+plus[3])/2)
         time.sleep(.4)
@@ -173,6 +230,7 @@ try:
     time.sleep(.5)
     assert float(pref_values()["pageCuts"].split(",")[0]) < .32
     screenshot("crop.png")
+    marks["zoom_start"]=time.monotonic()-started
     for _ in range(3):
         tap((zoom_plus[0]+zoom_plus[2])/2,(zoom_plus[1]+zoom_plus[3])/2)
         time.sleep(.3)
@@ -181,6 +239,7 @@ try:
     tap((zoom_reset[0]+zoom_reset[2])/2,(zoom_reset[1]+zoom_reset[3])/2)
     time.sleep(.4)
     assert len(pref_values()["pageCuts"].split(","))==2, "Zoom changed page layout"
+    marks["overlay_start"]=time.monotonic()-started
     tap((show[0]+show[2])/2, (show[1]+show[3])/2)
     time.sleep(2)
     shell("input keyevent KEYCODE_HOME")
@@ -201,16 +260,20 @@ try:
     assert int(pref_values().get("pageIndex",0))==1, "Next page did not persist"
     screenshot("page2.png")
     time.sleep(3)
+    marks["end"]=time.monotonic()-started
 finally:
     if record is not None:
         shell("pkill -INT screenrecord || true")
         record.wait(timeout=20)
 if not E2E_ONLY:
     adb("pull", "/sdcard/imageoverlay-demo.mp4", str(OUT/"demo.mp4"))
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(OUT/"demo.mp4"),
-                    "-filter_complex", "[0:v]fps=10,scale=360:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse",
-                    "-loop", "0", str(OUT/"demo.gif")], check=True)
     assert (OUT/"demo.mp4").stat().st_size > 10000
+    render_gif(OUT/"demo.mp4","demo.gif")
+    render_gif(OUT/"demo.mp4","crop.gif",0,marks["pages_start"]+.5)
+    render_gif(OUT/"demo.mp4","pages.gif",marks["pages_start"]-.5,marks["zoom_start"]+.5)
+    render_gif(OUT/"demo.mp4","zoom.gif",marks["zoom_start"]-.5,marks["overlay_start"]+.5)
+    render_gif(OUT/"demo.mp4","overlay.gif",marks["overlay_start"]-.5,marks["end"])
+
 
 
 # Regression smoke tests on the real Android app, after recording the public demo.
@@ -230,6 +293,58 @@ def assert_no_selection():
             return
         time.sleep(.3)
     raise AssertionError("Stale URI is still persisted")
+
+def capture_my_sets():
+    """Record the actual named-set save, card preview and restore operations independently."""
+    seed_selection(demo_image())
+    tap_bounds(bounds("content-desc","ページ数を増やす"))
+    wait_prefs("two-page demo", lambda p: p.get("pageCuts")=="0.5")
+    l,t,r,b=bounds("content-desc","ページの重なり")
+    tap(l+(r-l)*.65,(t+b)/2)
+    expected=wait_prefs("demo overlap",lambda p: int(p.get("pageOverlap",0))>0)
+    screenshot("pagination.png")
+    with recording("my-sets.mp4") as elapsed:
+        press("マイセット")
+        press("現在の設定を保存")
+        shell("input text Reference%sCard")
+        tap_bounds(bounds("text","保存",clickable=True))
+        wait_prefs("demo set saved",lambda p: saved_cuts(p,"Reference Card")==expected["pageCuts"])
+        bounds("content-desc","Reference Card のプレビュー",prefix=True)
+        time.sleep(.5)
+        screenshot("my-sets.png")
+        tap_bounds(bounds("content-desc","戻る"))
+        tap_bounds(bounds("content-desc","画像の選択を解除"))
+        assert_no_selection()
+        press("マイセット")
+        tap_bounds(bounds("content-desc","Reference Card のプレビュー",prefix=True))
+        bounds("text","保存時の画像・トリミング・ページ分割を復元します。")
+        time.sleep(1)
+        screenshot("my-set-detail.png")
+        tap_bounds(bounds("text","読み込み",clickable=True))
+        bounds("text","画像を選択しました")
+        wait_prefs("demo set restored",lambda p: p.get("pageCuts")==expected["pageCuts"] and p.get("pageOverlap")==expected["pageOverlap"])
+        time.sleep(1)
+    render_gif(OUT/"my-sets.mp4","my-sets.gif")
+    tap_bounds(bounds("content-desc","画像の選択を解除"))
+    assert_no_selection()
+    bounds("content-desc","タップして画像を選択")
+    screenshot("empty-preview.png")
+    tap_bounds(bounds("content-desc","タップして画像を選択"))
+    for _ in range(20):
+        activities=shell("dumpsys activity activities").decode()
+        if any("documentsui" in line.lower() for line in activities.splitlines()
+               if "ResumedActivity" in line or "mResumedActivity" in line):
+            break
+        time.sleep(.5)
+    else:
+        raise AssertionError("Demo image picker did not open")
+    screenshot("picker.png")
+    shell("input keyevent KEYCODE_BACK")
+
+if args.demo_only:
+    capture_my_sets()
+    print("PASS: verified public demo capture (independent of regression suite)")
+    raise SystemExit(0)
 
 # A clear operation must stop the overlay and preserve the source.
 shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
@@ -355,15 +470,12 @@ for key in ("uri","pageCuts","pageOverlap","pageIndex"):
     assert restored[key]==saved_page_settings[key],key
 # Change page count and update directly from the card.
 tap_bounds(bounds("content-desc","ページ数を増やす"))
-updated=pref_values()
+updated=wait_prefs("three-page edit persisted",lambda p: len((p.get("pageCuts") or "").split(","))==2)
 press("マイセット")
 before_update=pref_values()["savedSets"]
 tap_bounds(bounds("content-desc","DemoSet を更新"))
 tap_bounds(bounds("text","更新",clickable=True))
-for _ in range(20):
-    if pref_values()["savedSets"]!=before_update: break
-    time.sleep(.3)
-else: raise AssertionError("Set update did not persist")
+wait_prefs("updated set contains new page layout",lambda p: p.get("savedSets")!=before_update and saved_cuts(p,"DemoSet")==updated["pageCuts"])
 tap_bounds(bounds("content-desc","DemoSet の名前変更"))
 shell("input keyevent KEYCODE_MOVE_END")
 for _ in range(len("DemoSet")):
@@ -380,11 +492,15 @@ for _ in range(3):
 shell("input text DemoRenamed")
 bounds("content-desc","DemoRenamed のプレビュー",prefix=True)
 shell("input keyevent KEYCODE_BACK")
+tap_bounds(bounds("content-desc","戻る"))
+tap_bounds(bounds("content-desc","画像の選択を解除"))
+assert_no_selection()
+press("マイセット")
 tap_bounds(bounds("content-desc","DemoRenamed のプレビュー",prefix=True))
 bounds("text","保存時の画像・トリミング・ページ分割を復元します。")
 press("読み込み")
 bounds("text","画像を選択しました")
-assert pref_values()["pageCuts"]==updated["pageCuts"]
+wait_prefs("renamed set restores updated page layout",lambda p: p.get("pageCuts")==updated["pageCuts"])
 # A removed original is reported in the lazy detail preview; the card remains deletable.
 tap_bounds(bounds("content-desc","画像の選択を解除"))
 assert_no_selection()

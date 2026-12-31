@@ -1,0 +1,21 @@
+{
+  "versionName": "1.5.2",
+  "versionCode": 11,
+  "changes": [
+    {
+      "category": "feature",
+      "ja": "「アプリについて」からバージョン、プライバシー、権限の用途、ライセンス全文を確認できます。",
+      "en": "Read the app version, privacy information, permission purposes and full license in About ImageOverlay."
+    },
+    {
+      "category": "security",
+      "ja": "不正・破損・巨大な画像入力の検査を強化しました。",
+      "en": "Hardened validation of invalid, damaged and oversized image inputs."
+    },
+    {
+      "category": "documentation",
+      "ja": "日英の操作ガイドとデモの整備を進めました。",
+      "en": "Added bilingual usage guides and improved the demonstration workflow."
+    }
+  ]
+}

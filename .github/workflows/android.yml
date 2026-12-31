@@ -6,6 +6,7 @@ on:
     paths:
       - 'app/**'
       - 'scripts/**'
+      - 'release-notes/**'
       - 'e2e/**'
       - '*.gradle.kts'
       - 'gradle.properties'
@@ -17,6 +18,7 @@ on:
     paths:
       - 'app/**'
       - 'scripts/**'
+      - 'release-notes/**'
       - 'e2e/**'
       - '*.gradle.kts'
       - 'gradle.properties'
@@ -54,6 +56,15 @@ jobs:
           fi
           test -f "$SDK/platforms/android-35/android.jar"
           test -x "$SDK/build-tools/35.0.0/apksigner"
+      - name: Validate and generate bilingual release notes
+        run: |
+          python3 -m unittest discover -s scripts/tests
+          python3 scripts/generate_release_notes.py --out "$RUNNER_TEMP/release-notes"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ImageOverlay-release-notes-preview
+          path: ${{ runner.temp }}/release-notes/
+          if-no-files-found: error
       - name: Test and build debug APK
         run: gradle --no-daemon testDebugUnitTest jacocoDebugUnitTestReport lintDebug assembleDebug
       - uses: actions/upload-artifact@v4
@@ -169,12 +180,25 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: ImageOverlay-release
+      - name: Generate signed-release metadata
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          apk="ImageOverlay-${TAG#v}.apk"
+          mv ImageOverlay.apk "$apk"
+          python3 scripts/generate_release_notes.py --tag "$TAG" --apk "$apk" --out release-assets
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$TAG" ImageOverlay.apk --title "ImageOverlay $TAG" --generate-notes --verify-tag
+        run: |
+          gh release create "$TAG" "ImageOverlay-${TAG#v}.apk" release-assets/latest.json release-assets/release-notes.ja.md release-assets/release-notes.en.md --title "ImageOverlay $TAG" --notes-file release-assets/release-notes.md --verify-tag
