@@ -1,0 +1,21 @@
+{
+  "versionName": "1.6.0",
+  "versionCode": 12,
+  "changes": [
+    {
+      "category": "feature",
+      "ja": "複数の画像を選択し、並べ替えてページとして表示できるようになりました。",
+      "en": "Select multiple images and reorder them for paged display."
+    },
+    {
+      "category": "feature",
+      "ja": "画像ごとにトリミングとページ分割を設定でき、縦に連結して表示するモードも利用できます。",
+      "en": "Configure cropping and pagination per image, or display images in a vertically joined view."
+    },
+    {
+      "category": "feature",
+      "ja": "複数画像の構成と表示設定をマイセットとして保存・復元できます。",
+      "en": "Save and restore multi-image collections and display settings as My Sets."
+    }
+  ]
+}
