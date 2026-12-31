@@ -1,6 +1,6 @@
 # 形式仕様・Lean 4 PoC
 
-[機能仕様書](specification.md) に定義した重要な不変条件を [Lean 4 モデル](../formal/ImageOverlayFormal.lean) に写像し、演繹的に検証する。Lean 4.19.0固定、標準ライブラリのみ使用。
+[機能仕様書](specification.md) に定義した重要な不変条件を [URIとマイセット](../formal/ImageOverlayFormal.lean) および [通常オーバーレイ](../formal/OverlayLifecycle.lean) のLean 4モデルに写像し、演繹的に検証する。Lean 4.19.0固定、標準ライブラリのみ使用。
 
 ## 証明の対象
 
@@ -11,6 +11,11 @@
 | INV-SET-01 | failed_save_unchanged, failed_delete_unchanged, failed_rename_unchanged | 保存成否をfalseと与えた場合は論理状態を変更せず解放要求しない |
 | INV-SET-02（一部） | unreadable_restore_unchanged, stale_restore_unchanged | 読み取り不可／現在性検証失敗の復元は元状態を維持する |
 | INV-SET-03（一部） | rename_preserves_uris | 名前変更前後のURI列は一致する |
+
+| INV-OVL-01, OVL-01/02 | OverlayLifecycle.reachable_valid, no_selection_cannot_start, waiting_permission_cannot_render, unselected_toggle_disabled, requested_toggle_can_stop | 任意の有限イベント列で、現在の描画結果の受理条件を満たす。表示要求に応じてトグルを制御する |
+| INV-OVL-02, OVL-06 | stale_preview_ignored, stale_render_ignored, new_selection_invalidates_preview, new_selection_invalidates_render, stopped_render_ignored, stopped_permission_cannot_restart, stopped_preview_cannot_restart, no_auto_show_after_reboot | 古い結果を無視し、停止後の遅延完了や再起動だけで再開しない |
+| IMG-05 | preview_missing_clears, render_missing_clears, preview_memory_error_preserves_selection, render_memory_error_preserves_selection | 読み取り不能なら解除し、メモリ不足では選択を保持する |
+| INV-OVL-03/04, OVL-04/05, EDIT-03 | OverlayInteraction.reachable_valid, last_page_stays_last, first_page_stays_first, touch_through_disables_controls, touch_through_ignores_tap, touch_through_ignores_navigation | 任意の有限操作列でページ境界を守り、タッチ透過時は操作を受け付けない |
 
 例えば、同じURIを参照するAとBを保存しているとき、Aを削除しても解放要求なし、最後にBを削除すると解放要求が発生することを具体例でも検証する。
 
@@ -26,20 +31,29 @@
 | restore | MainActivity.loadNamedSet / completeSavedSetLoad + OverlayState.restoreSet |
 | Transition.release | Androidに対する永続読み取り権限の解放要求（OSで成功するかどうかとは別） |
 
+| OverlayLifecycle.requested / phase | MainActivity.pendingShow / startRequested / OverlayService.running とプレビュー状態から抽象化 |
+| OverlayLifecycle.previewTicket / renderTicket | MainActivity.generation / OverlayService.generation、選択・ページ要求スナップショット |
+| OverlayLifecycle.renderResult | OverlayService.loadCurrentPage の結果受理、applySettings |
+| OverlayLifecycle.permissionResult / stop | OS権限ダイアログの結果・停止要求・サービス終了 |
+| OverlayInteraction.count / index | PageLayout.count / index |
+| OverlayInteraction.tap / hide / touchMode / next / previous | OverlayService.showCloseButton / hideCloseButton / passThrough / turnPage |
+
 ## 証明の限界と前提
 
 - Lean が検証するのは上記の数学的モデル。Markdown仕様書全体の正当性や、Kotlin実装がモデルと等価であることは自動証明しない。
-- モデルは名前とURIの参照状態を表す。トリミング・ページ・保存日時・物理ファイル・Bitmap・権限の外部取消・Android UI・実際の並行実行を抽象化している。名前変更について日時や編集情報を変えないことはJVMテストで補う。
+- URIモデルは名前とURIの参照状態を表す。トリミング・ページ・保存日時・物理ファイル・Bitmap・権限の外部取消・Android UI・実際の並行実行を抽象化している。名前変更について日時や編集情報を変えないことはJVMテストで補う。
 - 名前の正規化、重複検査、上書き確認、I/O完了、読み取り結果は呼び出し側で検証した入力として与える。モデルはアプリ単位の論理的な操作順で、同時実行を証明しない。
 - 書き込み失敗の「論理状態不変」は仕様モデルの契約。実装は旧値の再commitを試みるが、物理ディスク障害で再commitも失敗することまで証明できない。
 - revisionは数学上のNat。実装のLongのオーバーフローやOSからの外部書き換えは未モデル化。
 - URI比較は同じ文字列であることを前提にする。OSの権限共有、別URIが同一文書を参照するケース、アプリ外から付与／取消された権限は対象外。
 - 実装と不変条件の対応はコードレビューとUnit Testで検証し、AndroidのUIはエミュレーター／実機で確認する。
+- オーバーレイモデルはイベントが直列化され、非同期結果に正しい要求トークンが付くことが前提。KotlinはActivityとServiceに状態を分散しており、停止要求からonDestroyまでの競合・イベント配送順・権限の現実の取消・ウィンドウの実際の表示は証明対象外。現行コードの同等性は未証明であり、停止直後の再読込・権限結果の競合は追加の実装テスト候補とする。
+- 操作モデルのページ数とインデックスは抽象的な整数で、タイマーは非表示イベントとして与える。2.5秒の実時間、表示位置、拡縮、透明度制約、ページ境界のピクセル計算やBitmapの寿命は証明対象外。
 - 次の候補は整数化したクロップ／ページ範囲の非空・上限証明。実装がFloat・丸めを使うため、近似モデルの証明だけで実装の厳密な数値特性を主張しない。
 
 ## 実行
 
-導入時は固定ツールチェーンでクリーンな `lake build` を実行し、21件の定理と4件の具体例がすべてコンパイル成功。GitHub Actionsでの実行は別途確認する。
+導入時は固定ツールチェーンでクリーンな `lake build` を実行し、合計68件の定理と11件の具体例がすべてコンパイル成功。GitHub Actionsでの実行は別途確認する。
 
 Elanで固定ツールチェーンを用意した環境で:
 
