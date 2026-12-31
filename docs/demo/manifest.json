@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "source": "Android 15 emulator; actual debug app UI; synthetic fixture",
+  "uiLanguage": "ja",
+  "files": [
+    "controls.png",
+    "crop.gif",
+    "crop.png",
+    "demo.gif",
+    "demo.mp4",
+    "empty-preview.png",
+    "my-set-detail.png",
+    "my-sets.gif",
+    "my-sets.mp4",
+    "my-sets.png",
+    "overlay.gif",
+    "overlay.png",
+    "page2.png",
+    "pages.gif",
+    "pagination.png",
+    "picker.png",
+    "zoom.gif",
+    "zoom.png"
+  ],
+  "media": [
+    {
+      "id": "empty",
+      "screenshot": "empty-preview.png",
+      "animation": null,
+      "video": null,
+      "caption": {
+        "ja": "空の画像選択欄",
+        "en": "Empty image selection preview"
+      }
+    },
+    {
+      "id": "picker",
+      "screenshot": "picker.png",
+      "animation": null,
+      "video": null,
+      "caption": {
+        "ja": "Androidの画像選択画面",
+        "en": "Android image picker"
+      }
+    },
+    {
+      "id": "crop",
+      "screenshot": "crop.png",
+      "animation": "crop.gif",
+      "video": "demo.mp4",
+      "caption": {
+        "ja": "トリミング・表示範囲",
+        "en": "Cropping and visible region"
+      }
+    },
+    {
+      "id": "pages",
+      "screenshot": "pagination.png",
+      "animation": "pages.gif",
+      "video": "demo.mp4",
+      "caption": {
+        "ja": "ページ分割と重なり",
+        "en": "Pagination and page overlap"
+      }
+    },
+    {
+      "id": "zoom",
+      "screenshot": "zoom.png",
+      "animation": "zoom.gif",
+      "video": "demo.mp4",
+      "caption": {
+        "ja": "プレビューの拡大",
+        "en": "Zooming the editing preview"
+      }
+    },
+    {
+      "id": "overlay",
+      "screenshot": "overlay.png",
+      "animation": "overlay.gif",
+      "video": "demo.mp4",
+      "caption": {
+        "ja": "他のアプリの上に表示",
+        "en": "Displaying over another app"
+      }
+    },
+    {
+      "id": "sets",
+      "screenshot": "my-sets.png",
+      "animation": "my-sets.gif",
+      "video": "my-sets.mp4",
+      "caption": {
+        "ja": "マイセットの保存・復元",
+        "en": "Saving and restoring My Sets"
+      }
+    },
+    {
+      "id": "controls",
+      "screenshot": "controls.png",
+      "animation": null,
+      "video": null,
+      "caption": {
+        "ja": "ページ送り操作",
+        "en": "Overlay page controls"
+      }
+    },
+    {
+      "id": "page2",
+      "screenshot": "page2.png",
+      "animation": null,
+      "video": null,
+      "caption": {
+        "ja": "2ページ目の表示",
+        "en": "Second page displayed"
+      }
+    },
+    {
+      "id": "set-detail",
+      "screenshot": "my-set-detail.png",
+      "animation": null,
+      "video": null,
+      "caption": {
+        "ja": "マイセットの詳細プレビュー",
+        "en": "My Set detail preview"
+      }
+    }
+  ]
+}

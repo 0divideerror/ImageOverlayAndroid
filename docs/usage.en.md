@@ -9,6 +9,13 @@ The demonstrations use the actual Android UI and a fictional reference checklist
 Tap the empty preview to select an image. Use **Change image** to replace it.
 
 <!-- select:start -->
+**Empty image selection preview**
+
+<img src="demo/empty-preview.png" width="320" alt="Empty image selection preview">
+
+**Android image picker**
+
+<img src="demo/picker.png" width="320" alt="Android image picker">
 <!-- select:end -->
 
 ## 2. Adjust the visible area
@@ -16,6 +23,17 @@ Tap the empty preview to select an image. Use **Change image** to replace it.
 Drag the corners or edges of the crop frame to exclude unwanted regions. Drag inside the frame to move it. Pinch or use − / + to zoom for finer adjustments. Use **Fit preview** to reset the preview zoom.
 
 <!-- crop:start -->
+**Cropping and visible region**
+
+<img src="demo/crop.gif" width="320" alt="Cropping and visible region">
+
+[Screenshot](demo/crop.png) · [Video](demo/demo.mp4)
+
+**Zooming the editing preview**
+
+<img src="demo/zoom.gif" width="320" alt="Zooming the editing preview">
+
+[Screenshot](demo/zoom.png) · [Video](demo/demo.mp4)
 <!-- crop:end -->
 
 ## 3. Split long images
@@ -23,6 +41,11 @@ Drag the corners or edges of the crop frame to exclude unwanted regions. Drag in
 Use − / + to set the page count, then drag the green dividers to adjust each page. The overlap slider sets the shared area between adjacent pages; yellow areas appear on both.
 
 <!-- pages:start -->
+**Pagination and page overlap**
+
+<img src="demo/pages.gif" width="320" alt="Pagination and page overlap">
+
+[Screenshot](demo/pagination.png) · [Video](demo/demo.mp4)
 <!-- pages:end -->
 
 ## 4. Display over another app
@@ -30,6 +53,19 @@ Use − / + to set the page count, then drag the green dividers to adjust each p
 Tap the green overlay display button. On first use, grant Android's display-over-other-apps permission. Switch apps, drag the overlay to move it and pinch to resize it. Tap to reveal × and ‹ / › controls.
 
 <!-- overlay:start -->
+**Displaying over another app**
+
+<img src="demo/overlay.gif" width="320" alt="Displaying over another app">
+
+[Screenshot](demo/overlay.png) · [Video](demo/demo.mp4)
+
+**Overlay page controls**
+
+<img src="demo/controls.png" width="320" alt="Overlay page controls">
+
+**Second page displayed**
+
+<img src="demo/page2.png" width="320" alt="Second page displayed">
 <!-- overlay:end -->
 
 ## 5. Save and restore My Sets
@@ -37,6 +73,15 @@ Tap the green overlay display button. On first use, grant Android's display-over
 Open **My sets**, tap **Save current set**, and enter a name. Tap a card title to preview the image and **Load** to restore its editing settings. Use the pencil, overwrite/save and trash icons to rename, update or delete a set.
 
 <!-- sets:start -->
+**Saving and restoring My Sets**
+
+<img src="demo/my-sets.gif" width="320" alt="Saving and restoring My Sets">
+
+[Screenshot](demo/my-sets.png) · [Video](demo/my-sets.mp4)
+
+**My Set detail preview**
+
+<img src="demo/my-set-detail.png" width="320" alt="My Set detail preview">
 <!-- sets:end -->
 
 ## 6. Stop the overlay and other settings
