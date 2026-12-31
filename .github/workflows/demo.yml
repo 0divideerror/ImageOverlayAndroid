@@ -81,10 +81,8 @@ jobs:
           fi
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("README.md")
-          readme = p.read_text()
           start, end = "<!-- demo:start -->", "<!-- demo:end -->"
-          section = '''
+          japanese = '''
           <p align="center">
             <img src="docs/demo/crop.png" width="250" alt="トリミングプレビュー">
             <img src="docs/demo/overlay.png" width="250" alt="ホーム画面へのオーバーレイ">
@@ -98,13 +96,30 @@ jobs:
 
           Android 15エミュレーターで撮影した実際の開発版アプリの操作です。画像はデモ専用のサンプルです。
           '''
-          before, rest = readme.split(start, 1)
-          _, after = rest.split(end, 1)
-          p.write_text(before + start + "\n" + section.strip() + "\n" + end + after)
+          english = """
+          <p align="center">
+            <img src="docs/demo/crop.png" width="250" alt="Crop preview">
+            <img src="docs/demo/overlay.png" width="250" alt="Image overlay on the home screen">
+          </p>
+
+          <p align="center">
+            <img src="docs/demo/demo.gif" width="320" alt="Cropping and overlay demonstration">
+          </p>
+
+          [Screen recording (MP4)](docs/demo/demo.mp4) · [Page controls](docs/demo/controls.png) · [Page 2](docs/demo/page2.png) · [Zoomed editing preview](docs/demo/zoom.png)
+
+          Recorded from the actual preview app on an Android 15 emulator. UI labels are in Japanese; the app also supports English. The image is a synthetic demo fixture.
+          """
+          for name, section in (("README.md", japanese), ("README.en.md", english)):
+              p = Path(name)
+              readme = p.read_text(encoding="utf-8")
+              before, rest = readme.split(start, 1)
+              _, after = rest.split(end, 1)
+              p.write_text(before + start + "\n" + section.strip() + "\n" + end + after, encoding="utf-8")
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md docs/demo/
+          git add README.md README.en.md docs/demo/
           if ! git diff --cached --quiet; then
             git commit -m "docs: publish recorded Android demo"
             git push origin HEAD:main

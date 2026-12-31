@@ -1,5 +1,7 @@
 # ImageOverlay
 
+**日本語** | [English](README.en.md)
+
 **見たい画像を、見たいアプリの上に。**
 
 Android用のシンプルな画像オーバーレイアプリです。攻略メモ、手順書、チェックリスト、参考画像などを別のアプリの上に浮かべたまま操作できます。
@@ -123,7 +125,7 @@ Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-
 
 ### e2e フレームワーク（PoC）
 
-既存のADBテストとは別に、[e2e](https://github.com/e2e-inc/e2e) によるAndroid UIテストを導入しました。通常のAndroid CIでは同じ専用エミュレーターでAPIキー不要のロケーター方式を実行し、自然言語操作はローカルのOAuth方式に加え、OpenAI APIキーをGitHub Secretsに登録して **AI-driven Android E2E (opt-in)** を手動実行できます（通常CIでは課金しません）。詳細は [e2e/README.md](e2e/README.md) を参照してください。
+既存のADBテストとは別に、[e2e](https://github.com/e2e-inc/e2e) によるAndroid UIテストを導入しました。通常のAndroid CIでは同じ専用エミュレーターでAPIキー不要のロケーター方式を実行し、自然言語操作はローカルのOAuth方式に加え、OpenAI APIキーをGitHub Secretsに登録して **AI-driven Android E2E (opt-in)** を手動実行、または main の明示的な起動リクエストで実行できます（通常CIでは課金しません）。詳細は [e2e/README.md](e2e/README.md) を参照してください。
 
 ### Security
 
