@@ -5,11 +5,19 @@ import re
 import subprocess
 import time
 
-CHECKS = {
-    "android.yml": {"build", "adb-regression", "locator-e2e", "ui-test", "app-sast", "dependency-audit / npm",
-                    "dependency-audit / maven-and-python"},
-    "formal.yml": {"prove"},
-}
+from ci_changes import FULL, compare_api, required_jobs
+
+CHECKS = {"android.yml": required_jobs(FULL), "formal.yml": {"prove"}}
+
+
+def checks_for(plan):
+    """Select checks based on the trusted base/head comparison."""
+    checks = {"android.yml": required_jobs(plan)}
+    if "formal" in plan:
+        checks["formal.yml"] = {"prove"}
+    return checks
+
+
 LABEL = "automerge"
 DEPENDENCY = re.compile(r"automerge-after-([1-9][0-9]*)\Z")
 
@@ -86,9 +94,13 @@ class GitHub:
         runs = self.api(f"actions/workflows/{workflow}/runs?head_sha={head}&per_page=100")
         return latest_run(runs["workflow_runs"], pr, base, self.repo)
 
+    def checks(self, pr, base):
+        """Calculate from repository API metadata, not PR-provided plan outputs."""
+        return checks_for(compare_api(self.api, base, pr["head"]["sha"]))
+
     def dispatch_missing(self, pr, base):
         """Explicit dispatch is necessary because GITHUB_TOKEN pushes suppress PR events."""
-        for workflow in CHECKS:
+        for workflow in self.checks(pr, base):
             if self.run(workflow, pr, base) is None:
                 # Both workflows support dispatch and use the trusted, opted-in head.
                 self.api(f"actions/workflows/{workflow}/dispatches", "POST",
@@ -120,7 +132,7 @@ class GitHub:
                     self.dispatch_missing(fresh, self.base())
                     return
             raise RuntimeError(f"PR #{number}: branch update did not settle; no merge")
-        for workflow, required in CHECKS.items():
+        for workflow, required in self.checks(pr, base).items():
             run = self.run(workflow, pr, base)
             if run is None:
                 self.dispatch_missing(pr, base)
@@ -128,6 +140,9 @@ class GitHub:
             if run["status"] != "completed" or run["conclusion"] != "success":
                 print(f"PR #{number}: {workflow} is {run['conclusion'] or run['status']}; no merge")
                 return
+            if workflow == "android.yml" and run["event"] == "workflow_dispatch":
+                # Dispatch has no trusted PR diff context. Its workflow always runs all.
+                required = CHECKS[workflow]
             jobs = self.api(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
             if not successful(run, jobs["jobs"], required):
                 print(f"PR #{number}: mandatory {workflow} job missing or failed; no merge")
@@ -153,6 +168,10 @@ class GitHub:
 def main():
     """Reconcile every open, approved PR; fail rather than bypass errors."""
     github = GitHub(os.environ["GH_REPO"])
+    policy_sha = os.environ.get("TRUSTED_POLICY_SHA")
+    if policy_sha and github.base() != policy_sha:
+        print("Trusted policy checkout is no longer current; retry on next trigger")
+        return
     pulls = github.api("pulls?state=open&base=main&per_page=100")
     if len(pulls) >= 100:
         raise RuntimeError("PR list may be incomplete; no automatic merge")
@@ -165,7 +184,7 @@ def main():
                 if github.merge_if_ready(github.api(f"pulls/{candidate['number']}")):
                     changed = True
                     break
-        if not changed:
+        if not changed or (policy_sha and github.base() != policy_sha):
             break
 
 

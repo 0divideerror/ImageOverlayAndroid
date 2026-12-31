@@ -6,7 +6,6 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/demo.yml'
-      - 'scripts/capture_demo.py'
       - 'scripts/publish_demo.py'
       - 'scripts/build_demo_browser.sh'
       - 'scripts/demo-browser/**'

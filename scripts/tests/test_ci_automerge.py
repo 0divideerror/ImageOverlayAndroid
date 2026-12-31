@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ci_automerge import GitHub, dependencies, eligible, latest_run, successful, CHECKS
+from ci_automerge import GitHub, dependencies, eligible, latest_run, successful, CHECKS, checks_for
 
 REPO = "owner/repo"
 
@@ -66,7 +66,8 @@ class MergePolicyTests(unittest.TestCase):
     def test_every_required_job_must_pass_latest_attempt(self):
         """Skipped, failed, absent or earlier-attempt jobs cannot satisfy the gate."""
         required = CHECKS["android.yml"]
-        self.assertTrue({"adb-regression", "locator-e2e", "ui-test"} <= required)
+        self.assertTrue({"adb-regression", "ci-plan", "metadata", "ui-test"} <= required)
+        self.assertNotIn("locator-e2e", required)
         jobs = [{"name": name, "conclusion": "success", "run_attempt": 2} for name in required]
         self.assertTrue(successful(run(), jobs, required))
         self.assertFalse(successful(run(), jobs[:-1], required))
@@ -87,6 +88,7 @@ class MergePolicyTests(unittest.TestCase):
         github.base = Mock(return_value="base")
         github.includes_base = Mock(return_value=True)
         github.run = Mock(return_value=run())
+        github.checks = Mock(return_value=CHECKS)
         jobs = [{"name": name, "conclusion": "success", "run_attempt": 2}
                 for names in CHECKS.values() for name in names]
         github.api = Mock(side_effect=[{"jobs": jobs}, {"jobs": jobs},
@@ -100,8 +102,18 @@ class MergePolicyTests(unittest.TestCase):
         github.base = Mock(return_value="base")
         github.includes_base = Mock(return_value=True)
         github.run = Mock(return_value=run())
+        github.checks = Mock(return_value=CHECKS)
         jobs = [{"name": name, "conclusion": "success", "run_attempt": 2}
                 for names in CHECKS.values() for name in names]
         github.api = Mock(side_effect=[{"jobs": jobs}, {"jobs": jobs}, pr(), {"merged": True}])
         github.merge_if_ready(pr())
         github.api.assert_called_with("pulls/9/merge", "PUT", {"sha": "head", "merge_method": "squash"})
+
+    def test_docs_only_still_require_current_aggregate(self):
+        """Unrelated documents do not require expensive jobs; current checks remain."""
+        selected = checks_for(set())
+        self.assertEqual(selected, {"android.yml": {"ci-plan", "metadata", "ui-test"}})
+        jobs = [{"name": name, "conclusion": "success", "run_attempt": 2}
+                for name in selected["android.yml"]]
+        self.assertTrue(successful(run(), jobs, selected["android.yml"]))
+        self.assertFalse(successful(run(), jobs[:-1], selected["android.yml"]))

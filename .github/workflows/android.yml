@@ -3,33 +3,7 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths:
-      - 'app/**'
-      - 'scripts/**'
-      - 'security/**'
-      - 'release-notes/**'
-      - 'e2e/**'
-      - '*.gradle.kts'
-      - 'gradle.properties'
-      - 'gradle-version.txt'
-      - 'requirements.txt'
-      - '.github/dependabot.yml'
-      - '.github/workflows/**'
-      - '.github/actions/android-emulator/**'
   pull_request:
-    paths:
-      - 'app/**'
-      - 'scripts/**'
-      - 'security/**'
-      - 'release-notes/**'
-      - 'e2e/**'
-      - '*.gradle.kts'
-      - 'gradle.properties'
-      - 'gradle-version.txt'
-      - 'requirements.txt'
-      - '.github/dependabot.yml'
-      - '.github/workflows/**'
-      - '.github/actions/android-emulator/**'
   workflow_dispatch:
 # Cancel superseded runs only for the same PR; never cancel a main or tagged publication run.
 concurrency:
@@ -38,9 +12,50 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  ci-plan:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      adb: ${{ steps.plan.outputs.adb }}
+      sast: ${{ steps.plan.outputs.sast }}
+      npm: ${{ steps.plan.outputs.npm }}
+      maven: ${{ steps.plan.outputs.maven }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify the effective change against the tested base
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci_changes.py --event "$EVENT" --base "$BASE" --output "$GITHUB_OUTPUT"
+  metadata:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate and generate bilingual release notes
+        run: |
+          python3 -m unittest discover -s scripts/tests
+          python3 scripts/generate_release_notes.py --out "$RUNNER_TEMP/release-notes"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ImageOverlay-release-notes-preview
+          path: ${{ runner.temp }}/release-notes/
+          if-no-files-found: error
   dependency-audit:
+    needs: ci-plan
+    if: needs.ci-plan.outputs.npm == 'true' || needs.ci-plan.outputs.maven == 'true'
     uses: ./.github/workflows/dependency-audit.yml
+    with:
+      run_npm: ${{ needs.ci-plan.outputs.npm == 'true' }}
+      run_maven: ${{ needs.ci-plan.outputs.maven == 'true' }}
   app-sast:
+    needs: ci-plan
+    if: needs.ci-plan.outputs.sast == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -95,6 +110,8 @@ jobs:
           path: build/security/
           if-no-files-found: warn
   build:
+    needs: ci-plan
+    if: needs.ci-plan.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -121,15 +138,6 @@ jobs:
           fi
           test -f "$SDK/platforms/android-35/android.jar"
           test -x "$SDK/build-tools/35.0.0/apksigner"
-      - name: Validate and generate bilingual release notes
-        run: |
-          python3 -m unittest discover -s scripts/tests
-          python3 scripts/generate_release_notes.py --out "$RUNNER_TEMP/release-notes"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ImageOverlay-release-notes-preview
-          path: ${{ runner.temp }}/release-notes/
-          if-no-files-found: error
       - name: Test and build debug APK
         run: gradle --no-daemon testDebugUnitTest jacocoDebugUnitTestReport lintDebug lintRelease assembleDebug assembleRelease
       - uses: actions/upload-artifact@v4
@@ -196,7 +204,8 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/imageoverlay.jks"
   adb-regression:
-    needs: build
+    needs: [ci-plan, build]
+    if: needs.ci-plan.outputs.adb == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -222,79 +231,70 @@ jobs:
         id: install
         run: adb install -g "$RUNNER_TEMP/apk/app-debug.apk"
       - name: Run ADB regression tests (no video)
-        run: '"$RUNNER_TEMP/demo-venv/bin/python" scripts/capture_demo.py --e2e-only'
+        run: |
+          "$RUNNER_TEMP/demo-venv/bin/python" scripts/capture_demo.py --e2e-only
+          "$RUNNER_TEMP/demo-venv/bin/python" scripts/adb_additional_regression.py
+      - name: Collect ADB diagnostics
+        if: always()
+        run: adb logcat -d -v threadtime > "$RUNNER_TEMP/adb-logcat.log" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ImageOverlay-adb-results
-          path: ${{ runner.temp }}/emulator.log
-          if-no-files-found: warn
-      - name: Stop emulator
-        if: always()
-        run: adb -s emulator-5554 emu kill || true
-  locator-e2e:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    env:
-      ANDROID_SERIAL: emulator-5554
-      E2E_TELEMETRY_DISABLED: '1'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: ImageOverlay-debug
-          path: ${{ runner.temp }}/apk
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: e2e/package-lock.json
-      - name: Install e2e framework
-        working-directory: e2e
-        run: npm ci
-      - name: Boot clean emulator
-        uses: ./.github/actions/android-emulator
-      - name: Install the verified build artifact
-        run: |
-          adb shell wm size 1080x2400
-          adb shell wm density 320
-          adb install -g "$RUNNER_TEMP/apk/app-debug.apk"
-      - name: Run model-free e2e PoC
-        working-directory: e2e
-        run: npm test
-      - name: Collect emulator diagnostics
-        if: always()
-        run: adb logcat -d -v threadtime > "$RUNNER_TEMP/locator-logcat.log" || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ImageOverlay-locator-e2e-results
           path: |
-            e2e/.e2e/
             ${{ runner.temp }}/emulator.log
-            ${{ runner.temp }}/locator-logcat.log
-          include-hidden-files: true
+            ${{ runner.temp }}/adb-logcat.log
           if-no-files-found: warn
       - name: Stop emulator
         if: always()
         run: adb -s emulator-5554 emu kill || true
-  # Preserve the established required check name and fail closed on either skipped or failed suite.
+  # Stable required check; only the trusted change policy may justify skipping.
   ui-test:
-    needs: [adb-regression, locator-e2e]
+    needs: [ci-plan, metadata, build, adb-regression, app-sast, dependency-audit]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require both independently executed UI suites
+      - name: Require every selected check and reject unexpected results
         env:
+          PLAN: ${{ needs.ci-plan.result }}
+          METADATA: ${{ needs.metadata.result }}
+          BUILD_REQUIRED: ${{ needs.ci-plan.outputs.build }}
+          ADB_REQUIRED: ${{ needs.ci-plan.outputs.adb }}
+          SAST_REQUIRED: ${{ needs.ci-plan.outputs.sast }}
+          NPM_REQUIRED: ${{ needs.ci-plan.outputs.npm }}
+          MAVEN_REQUIRED: ${{ needs.ci-plan.outputs.maven }}
+          BUILD_RESULT: ${{ needs.build.result }}
           ADB_RESULT: ${{ needs.adb-regression.result }}
-          E2E_RESULT: ${{ needs.locator-e2e.result }}
+          SAST_RESULT: ${{ needs.app-sast.result }}
+          AUDIT_RESULT: ${{ needs.dependency-audit.result }}
+          NPM_VERIFIED: ${{ needs.dependency-audit.outputs.npm_verified }}
+          MAVEN_VERIFIED: ${{ needs.dependency-audit.outputs.maven_verified }}
         run: |
-          test "$ADB_RESULT" = success
-          test "$E2E_RESULT" = success
+          set -euo pipefail
+          test "$PLAN" = success
+          test "$METADATA" = success
+          check() {
+            case "$1" in
+              true) test "$2" = success ;;
+              false) test "$2" = skipped ;;
+              *) return 1 ;;
+            esac
+          }
+          check "$BUILD_REQUIRED" "$BUILD_RESULT"
+          check "$ADB_REQUIRED" "$ADB_RESULT"
+          check "$SAST_REQUIRED" "$SAST_RESULT"
+          [[ "$NPM_REQUIRED" == true || "$NPM_REQUIRED" == false ]]
+          [[ "$MAVEN_REQUIRED" == true || "$MAVEN_REQUIRED" == false ]]
+          if [[ "$NPM_REQUIRED" == true || "$MAVEN_REQUIRED" == true ]]; then
+            check true "$AUDIT_RESULT"
+            if [[ "$NPM_REQUIRED" == true ]]; then test "$NPM_VERIFIED" = true; fi
+            if [[ "$MAVEN_REQUIRED" == true ]]; then test "$MAVEN_VERIFIED" = true; fi
+          else
+            check false "$AUDIT_RESULT"
+          fi
   publish:
-    needs: [build, adb-regression, locator-e2e, ui-test, dependency-audit, app-sast]
+    needs: [metadata, build, adb-regression, ui-test, dependency-audit, app-sast]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

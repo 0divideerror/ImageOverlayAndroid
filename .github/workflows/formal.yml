@@ -6,19 +6,33 @@ on:
     branches: [main]
     paths:
       - 'formal/**'
-      - 'docs/*.md'
+      - 'docs/specification.md'
+      - 'docs/architecture.md'
       - '.github/workflows/formal.yml'
   pull_request:
-    paths:
-      - 'formal/**'
-      - 'docs/*.md'
-      - '.github/workflows/formal.yml'
 
 permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      formal: ${{ steps.plan.outputs.formal }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify the effective change against the tested base
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci_changes.py --event "$EVENT" --base "$BASE" --output "$GITHUB_OUTPUT"
   prove:
+    needs: plan
+    if: needs.plan.outputs.formal == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

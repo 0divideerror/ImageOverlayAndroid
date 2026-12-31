@@ -2,6 +2,18 @@ name: Dependency audit
 
 on:
   workflow_call:
+    inputs:
+      run_npm:
+        type: boolean
+        default: true
+      run_maven:
+        type: boolean
+        default: true
+    outputs:
+      npm_verified:
+        value: ${{ jobs.npm.outputs.verified }}
+      maven_verified:
+        value: ${{ jobs.maven-and-python.outputs.verified }}
   workflow_dispatch:
   schedule:
     - cron: '19 20 * * *'
@@ -11,6 +23,9 @@ permissions:
 
 jobs:
   npm:
+    outputs:
+      verified: ${{ steps.verified.outputs.ok }}
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.run_npm
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -23,7 +38,13 @@ jobs:
       - name: Audit locked npm dependencies (including development dependencies)
         working-directory: e2e
         run: npm audit --audit-level=low --package-lock-only
+      - name: Confirm successful npm audit
+        id: verified
+        run: echo "ok=true" >> "$GITHUB_OUTPUT"
   maven-and-python:
+    outputs:
+      verified: ${{ steps.verified.outputs.ok }}
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.run_maven
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -104,6 +125,9 @@ jobs:
           fi
           if [[ "$REMEDIATION" == true ]]; then args+=(--require-improvement); fi
           python3 scripts/check_audit_delta.py "${args[@]}"
+      - name: Confirm successful Maven and Python audit
+        id: verified
+        run: echo "ok=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

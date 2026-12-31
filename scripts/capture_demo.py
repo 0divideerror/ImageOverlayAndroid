@@ -484,6 +484,7 @@ else:
 shell("input keyevent KEYCODE_BACK")
 assert_no_selection()
 bounds("content-desc", "タップして画像を選択")
+toggle_bounds("top", "オーバーレイ表示", enabled=False)
 print("PASS: empty preview opens picker; cancellation leaves selection empty")
 
 # Simulate original deletion while the activity is backgrounded.
@@ -493,6 +494,7 @@ shell(f"run-as {PKG} rm files/demo.png")
 shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
 assert_no_selection()
 bounds("text", "画像が削除されたか、読み取れません。再選択してください。")
+assert b"ServiceRecord" not in shell(f"dumpsys activity services {PKG}/io.github.zerodivideerror.imageoverlay.OverlayService")
 print("PASS: missing original clears stale selection")
 
 # Non-image data with a .png name and a truncated PNG must never start an overlay.
