@@ -21,4 +21,6 @@ GitHubの Settings → Advanced Security（または Code security）で Depende
 
 2026-12-31の監査では、Mavenのビルド時依存55件とCI用PyPI依存1件を検出した（アプリのコンパイル／実行時依存は0件）。ビルド・テスト・CI用の例外は security/dependency-exceptions.json でパッケージ、バージョン、アドバイザリ、スコープ、理由、期限を指定し、90日以内に再評価する。期限切れ・未知の依存区分は失敗。例外があっても検出結果を全件出力する。アプリ依存は例外不可。npmの監査は従来通り厳格。Gradleのバージョンは gradle-version.txt で統一し、PRのベースは当時のGradleで再解決する。
 
+AGP/Kotlin の更新後も残ったビルド時依存については、ルートの `build.gradle.kts` のビルドスクリプト classpath のみで修正版を指定する。Guava（GHSA-xxph-c9ww-hj94）、Commons Lang（GHSA-j288-q9x7-2f5v）、JOSE4j（GHSA-3677-xxcr-wjqv）、JDOM（GHSA-2363-cqg2-863c）、Bouncy Castle 各モジュールを対象とし、アプリの実行時依存は追加しない。CI の実依存解決・OSV監査とAPKビルド・署名検証を必須とし、親プラグイン側で修正版が採用されたら一時的な指定を削除する。
+
 アプリ自身のソース・APKについては別の[アプリケーション監査](application-security.md)を必須チェックに含める。
