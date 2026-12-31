@@ -10,6 +10,9 @@ test('IMG-01 cancelling the document picker preserves current edits', async ({ a
   await expect(screen.getByText('Image selected')).toBeVisible();
   const before = state();
   await screen.getByText('Change image').tap();
+  // Multiple-image selection now uses an action menu before opening the system picker.
+  await expect(screen.getByText('Image actions', { exact: true })).toBeVisible();
+  await screen.getByText('Change image', { exact: true }).tap();
   await waitState('system document picker opened', s => /documentsui/i.test(s.foreground));
   // OS dialog navigation is deliberately deterministic, not delegated to a paid agent.
   await app.back();

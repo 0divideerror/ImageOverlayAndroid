@@ -113,6 +113,7 @@
     <string name="about_license_summary">PolyForm Noncommercial 1.0.0 with ImageOverlay supplemental terms. Personal use and noncommercial modification and redistribution within the permitted scope are allowed. Selling the app, distributing ad-supported derivatives or other commercial use or distribution requires separate written permission.\n\nUse or depiction of the app in videos, streams and articles is permitted even if that content itself is monetized. This does not permit monetizing the app itself.\n\nThis is a summary. The authoritative English terms are below.</string>
     <string name="about_license_full">Full license (authoritative English text)</string>
     <string name="about_license_unavailable">Could not read the bundled license. Refer to the LICENSE from the official distribution.</string>
+    <string name="image_actions">Image actions</string>
     <string name="manage_images">Manage images</string>
     <string name="add_images">Add images</string>
     <string name="manage_images_count">Manage images (%1$d/%2$d)</string>

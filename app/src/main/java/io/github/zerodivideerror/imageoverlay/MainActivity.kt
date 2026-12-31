@@ -331,7 +331,7 @@ class MainActivity : Activity() {
     /** Offer replacement, append and management without consuming extra editor space. */
     private fun selectionMenu() {
         val actions=arrayOf(getString(R.string.change_image),getString(R.string.add_images),getString(R.string.manage_images))
-        android.app.AlertDialog.Builder(this).setTitle(R.string.manage_images).setItems(actions) { _,index ->
+        android.app.AlertDialog.Builder(this).setTitle(R.string.image_actions).setItems(actions) { _,index ->
             when(index) { 0 -> pick(); 1 -> pick(true); else -> manageImages() }
         }.show()
     }
