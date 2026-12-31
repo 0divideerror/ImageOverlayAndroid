@@ -22,7 +22,7 @@
 |---|---|---|
 | Android CI / ci-plan, metadata | 全PR、main push、vタグ、手動 | 変更分類、スクリプトテスト、リリースノート検証 |
 | Android CI / build | 変更分類で必要、main push、vタグ、手動 | JVMテスト、JaCoCo、Lint、APKビルド・署名・監査 |
-| Android CI / adb-regression | 変更分類で必要、同じrun内のbuild成功後 | 専用エミュレーター、従来のADB回帰と追加検証（録画なし） |
+| Android CI / adb-regression | 変更分類で必要、同じrun内のbuild成功後 | 4シャードの全成功を要求する集約ジョブ（録画なし） |
 | Android CI / dependency-audit, app-sast | 変更分類で必要、main push、vタグ、手動 | 必要な依存監査・ソース監査。定期依存監査は全実行 |
 | Android CI / ui-test | 常に実行 | 必須ゲート。分類・メタデータと全対象ジョブの成功を要求。対象外以外のskip・失敗・取消は不可 |
 | Manual locator E2E | 手動のみ | モデル非依存E2Eの全16ケースを独立して実行。失敗トレース・logcatを保持 |
@@ -53,8 +53,33 @@ PRは実際のテスト対象とbaseの差分を検査する。純文書・手�
 
 ### ADB回帰の個別実行・計測
 
-追加回帰は `python scripts/adb_additional_regression.py --list` でシナリオ名を表示できる。使い捨てエミュレータに検証済みのdebug APKをインストール後、`python scripts/adb_additional_regression.py --case about` のように個別再現できる。必須CIではオプションなしで全4グループを実施し、失敗したグループの診断を残して後続グループも検証する。いずれかが失敗すればジョブは失敗する。
+追加回帰は `python scripts/adb_additional_regression.py --list` でシナリオ名を表示できる。使い捨てエミュレータに検証済みのdebug APKをインストール後、`python scripts/adb_additional_regression.py --case about` のように個別再現できる。引数なしの直接実行は全4グループ。必須CIでは4シャードで全グループを実施し、失敗したグループの診断を残して後続グループも検証する。いずれかが失敗すればジョブは失敗する。
 
 共有fixtureは独立した永続状態の検証を維持したまま追加回帰から直接呼び出し、UI階層取得は毎回新規XMLを生成して1回のADB shellに集約する。スクロール操作は現在のScrollView領域内で行う（編集画面はcrop操作領域を避け、Aboutの余白外の固定座標は使わない）。失敗時のUI階層・スクリーンショット・foregroundを `adb-diagnostics/` へ保存する。従来回帰も区間別のADB呼び出し数・合計時間・階層取得数/時間を出力し、追加回帰はケース別のfixture・状態取得・階層取得時間を出力する。録画専用の冒頭/末尾待機だけをテストモードで省略し、実操作とassertionは維持する。
 
-Run 53050679102では従来回帰が約435秒、追加回帰が about で失敗するまで約121秒。ケースの並列化・初期化キャッシュは後続変更で個別に実測する。
+Run 53050679102では従来回帰が約435秒、追加回帰が about で失敗するまで約121秒。初期化キャッシュと並列化は同時導入し、各工程の時間を分けて計測する。
+
+### 必須ADBのシャード実行
+
+従来回帰は `python scripts/capture_demo.py --list` でグループを列挙し、`python scripts/capture_demo.py --e2e-only --case saved-sets` で独立再実行できる。各グループは必要な合成fixtureとアプリ内言語・画面向き・選択状態を初期化する。実際のcrop・ページ操作から解除とpickerキャンセルまでの連続した状態遷移は同一シナリオに保つ。録画専用workflowのデモ操作は維持する。
+
+| shard | 従来回帰 | 追加回帰 |
+|---|---|---|
+| editor | gesture-picker, input-safety | editor |
+| lifecycle | rotation, overlay-sync, language | overlay |
+| saved-sets | saved-sets | about |
+| collection | multi-image | saved-sets |
+
+同じrunの1回のビルドで生成・監査したAPKを各シャードに配布する。各シャードは別Runner・別使い捨てAVDで同時実行し、同じAVD内の操作は直列にする。失敗したシャードが他のシャードをキャンセルしない。全ケースの割り当てが重複・欠損なしであることをホストテストで検証し、`adb-regression` はmatrix全体成功を要求、trusted mergeは個々の4シャードの成功も要求する。必須ゲート・タグ時の検証を維持する。
+
+Run 53054225173 は追加 saved-sets の途中で失敗。計測した約567秒のうち約442秒をUI階層取得が占めた。これを基に仮配分し、各シャードで追加回帰を先に実施する。各ジョブのwall time・総runner時間・cache hit/missを記録し、遅いシャードを再分割する。5分未満を目標とするが、実エミュレータの全シャード成功と計測までは達成として扱わない。
+
+### エミュレーター初期化キャッシュ
+
+システムイメージに加え、Runnerに未導入のEmulator SDK本体と必須ADB回帰用Pythonパッケージのダウンロードをキャッシュする。ADB・手動locator・デモは共通の起動アクションを使用する。
+
+AVDのQuick Bootキャッシュは、正確なSDKパッケージ、CPU特徴、OSイメージ系列、SDK/AVD配置パス、起動スクリプトおよびアクションのハッシュで分離する。キャッシュミス時に editor シャードのみクリーンなAVDを起動・停止して初期スナップショットを作り、APKやテストfixtureをインストールする前に保存する。保存対象は専用AVDディレクトリのみで、ホストのADB秘密鍵やアプリの実行状態、テスト結果は含めない。PRのキャッシュはGitHub ActionsのPRスコープに閉じ、mainのキャッシュとは分離される。
+
+テスト開始時はスナップショット保存を無効にする。復元起動が60秒以内にADB・Package Managerの準備まで完了しなければ、専用AVDを削除してクリーン起動する。キャッシュ作成・復元失敗は通常のクリーン起動を妨げない。テスト本体の成功条件は変更しない。
+
+キャッシュのrestore/saveステップ、SDK準備、初期スナップショット生成、Quick Bootまたはcold bootの各実測時間を比較する。キャッシュミス時は追加の起動・保存が発生するので、ヒット時の復元時間を含めた総時間の改善を検証する。実CIでヒット・ミス両方について動作と速度を確認するまでは、短縮秒数を保証しない。

@@ -101,7 +101,7 @@ jobs:
           name: ImageOverlay-locator-e2e-results
           path: |
             e2e/.e2e/
-            ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/emulator*.log
             ${{ runner.temp }}/locator-logcat.log
           include-hidden-files: true
           if-no-files-found: warn

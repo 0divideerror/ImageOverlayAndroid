@@ -4,6 +4,8 @@ import json
 import subprocess
 from pathlib import Path
 
+from adb_shards import required_shard_jobs
+
 FULL = frozenset(("build", "adb", "sast", "npm", "maven", "formal"))
 PARTIAL = {
     "e2e/package.json": frozenset(("npm",)),
@@ -85,6 +87,8 @@ def required_jobs(plan):
     names = {"build": "build", "adb": "adb-regression", "sast": "app-sast",
              "npm": "dependency-audit / npm", "maven": "dependency-audit / maven-and-python"}
     jobs.update(names[key] for key in plan if key in names)
+    if "adb" in plan:
+        jobs.update(required_shard_jobs())
     return jobs
 
 

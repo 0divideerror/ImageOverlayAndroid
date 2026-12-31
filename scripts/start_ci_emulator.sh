@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Boot exactly one clean CI emulator. Do not run on a user's device.
+# Prepare or boot exactly one disposable CI emulator. Never run on a user's device.
 set -euo pipefail
 : "${RUNNER_TEMP:?GitHub Actions runner required}"
 sdk="${ANDROID_HOME:?ANDROID_HOME is required}"
@@ -7,59 +7,146 @@ manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
 image="$sdk/system-images/android-35/google_apis/x86_64"
 adb="$sdk/platform-tools/adb"
 emulator="$sdk/emulator/emulator"
-packages=()
-[[ -x "$adb" ]] || packages+=("platform-tools")
-[[ -x "$emulator" ]] || packages+=("emulator")
-[[ -f "$image/system.img" && -f "$image/package.xml" ]] || packages+=("system-images;android-35;google_apis;x86_64")
-if (( ${#packages[@]} )); then
-  "$manager" --sdk_root="$sdk" "${packages[@]}"
-fi
-test -x "$adb"
-test -x "$emulator"
-test -c /dev/kvm
-sudo chmod a+rw /dev/kvm
-# Both avdmanager and emulator must use exactly the same private AVD directories.
+name=imageoverlay-ci
 unset ANDROID_SDK_HOME
 export ANDROID_USER_HOME="$RUNNER_TEMP/imageoverlay-android"
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
 export ANDROID_SERIAL=emulator-5554
-mkdir -p "$ANDROID_AVD_HOME"
-echo "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
-echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-echo "ANDROID_SERIAL=$ANDROID_SERIAL" >> "$GITHUB_ENV"
-echo "$sdk/platform-tools" >> "$GITHUB_PATH"
-echo "$sdk/emulator" >> "$GITHUB_PATH"
-
-name=imageoverlay-ci
-"$adb" start-server
-echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n "$name" -k "system-images;android-35;google_apis;x86_64" -p "$ANDROID_AVD_HOME/$name.avd"
-test -f "$ANDROID_AVD_HOME/$name.avd/config.ini"
-"$emulator" -list-avds
-"$emulator" -list-avds | grep -Fx "$name" || {
-  echo "::error::AVD manager and emulator disagree about AVD location"
-  ls -la "$ANDROID_AVD_HOME"
-  exit 1
-}
+avd="$ANDROID_AVD_HOME/$name.avd"
+marker="$ANDROID_AVD_HOME/.clean-quick-boot"
 log="$RUNNER_TEMP/emulator.log"
-nohup "$emulator" -avd "$name" -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$log" 2>&1 &
-pid=$!
-# Poll the process and device together. A dead emulator must fail immediately,
-# rather than wasting five minutes waiting for an absent ADB device.
-deadline=$((SECONDS + 240))
-while (( SECONDS < deadline )); do
-  if ! kill -0 "$pid" 2>/dev/null; then
-    echo "::error::Emulator process exited before boot"
-    tail -100 "$log"
-    exit 1
+pid=
+
+# Install missing SDK packages and key the snapshot on their exact revisions and host compatibility.
+prepare() {
+  local packages=() started=$SECONDS
+  [[ -x "$adb" ]] || packages+=("platform-tools")
+  [[ -x "$emulator" && -f "$sdk/emulator/package.xml" ]] || packages+=("emulator")
+  [[ -f "$image/system.img" && -f "$image/package.xml" ]] || packages+=("system-images;android-35;google_apis;x86_64")
+  if (( ${#packages[@]} )); then
+    "$manager" --sdk_root="$sdk" "${packages[@]}"
   fi
-  if [[ "$(timeout 5 "$adb" -s "$ANDROID_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then
-    "$adb" -s "$ANDROID_SERIAL" shell input keyevent KEYCODE_WAKEUP
-    "$adb" -s "$ANDROID_SERIAL" shell wm dismiss-keyguard
-    echo "Emulator booted"
-    exit 0
+  test -x "$adb"
+  test -x "$emulator"
+  test -c /dev/kvm
+  sudo chmod a+rw /dev/kvm
+  mkdir -p "$ANDROID_AVD_HOME"
+  printf 'ANDROID_USER_HOME=%s\nANDROID_AVD_HOME=%s\nANDROID_SERIAL=%s\n' \
+    "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME" "$ANDROID_SERIAL" >> "$GITHUB_ENV"
+  printf '%s\n' "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
+  # The AVD .ini/config contain absolute paths. Never restore across different paths.
+  # Match CPU features and OS image family, as VM snapshots are host-sensitive.
+  fingerprint=$({
+    sha256sum scripts/start_ci_emulator.sh .github/actions/android-emulator/action.yml "$image/package.xml" "$sdk/emulator/package.xml"
+    printf '%s\n' "$sdk" "$ANDROID_AVD_HOME" "${ImageOS:-unknown}"
+    uname -m
+    awk -F: '/^vendor_id|^model name|^flags/ && !seen[$1]++ {print}' /proc/cpuinfo
+  } | sha256sum | cut -d ' ' -f1)
+  echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+  echo "SDK ready in $((SECONDS - started))s; snapshot fingerprint=$fingerprint"
+}
+
+# Re-create the AVD in a private directory; no state from an earlier test survives.
+create_clean_avd() {
+  rm -rf -- "$ANDROID_AVD_HOME"
+  mkdir -p "$ANDROID_AVD_HOME"
+  echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n "$name" -k "system-images;android-35;google_apis;x86_64" -p "$avd"
+  test -f "$avd/config.ini"
+  "$emulator" -list-avds | grep -Fx "$name"
+}
+
+# Launch the emulator and wait for Android, ADB and Package Manager to be usable.
+boot() {
+  local mode=$1 budget=$2 started=$SECONDS deadline
+  local options=()
+  case "$mode" in
+    seed) options=(-no-snapshot-load) ;;
+    quick) options=(-no-snapshot-save) ;;
+    cold) options=(-no-snapshot) ;;
+    *) return 2 ;;
+  esac
+  nohup "$emulator" -avd "$name" -port 5554 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect "${options[@]}" > "$log" 2>&1 &
+  pid=$!
+  deadline=$((SECONDS + budget))
+  while (( SECONDS < deadline )); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      echo "Emulator process exited before boot ($mode)" >&2
+      tail -100 "$log" >&2
+      return 1
+    fi
+    if [[ "$(timeout 5 "$adb" -s "$ANDROID_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]] &&
+       timeout 5 "$adb" -s "$ANDROID_SERIAL" shell pm path android 2>/dev/null | grep -q '^package:'; then
+      if timeout 5 "$adb" -s "$ANDROID_SERIAL" shell input keyevent KEYCODE_WAKEUP &&
+         timeout 5 "$adb" -s "$ANDROID_SERIAL" shell wm dismiss-keyguard; then
+        echo "Emulator ready: requested-mode=$mode elapsed=$((SECONDS - started))s"
+        return 0
+      fi
+    fi
+    sleep 2
+  done
+  echo "Emulator boot timed out ($mode)" >&2
+  tail -100 "$log" >&2
+  return 1
+}
+
+# Stop a seeded emulator gracefully so Quick Boot flushes the snapshot and disk files.
+stop() {
+  local deadline=$((SECONDS + 90))
+  [[ -n "$pid" ]] || return 0
+  if kill -0 "$pid" 2>/dev/null; then
+    timeout 10 "$adb" -s "$ANDROID_SERIAL" emu kill || true
+    while kill -0 "$pid" 2>/dev/null && (( SECONDS < deadline )); do sleep 1; done
   fi
-  sleep 3
-done
-echo "::error::Emulator boot timed out"
-tail -100 "$log"
-exit 1
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -TERM "$pid" 2>/dev/null || true
+    sleep 2
+    kill -KILL "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    pid=
+    return 1
+  fi
+  local rc=0
+  wait "$pid" || rc=$?
+  pid=
+  return "$rc"
+}
+
+# Snapshot only a freshly booted disposable AVD, before any APK or fixture is installed.
+seed() {
+  local started=$SECONDS
+  log="$RUNNER_TEMP/emulator-seed.log"
+  create_clean_avd
+  "$adb" start-server
+  trap 'stop || true' EXIT
+  boot seed 240
+  stop
+  test -d "$avd/snapshots/default_boot"
+  # Only a successfully stopped seed can be written to the cache; no host ADB keys.
+  touch "$marker"
+  echo 'ready=true' >> "$GITHUB_OUTPUT"
+  echo "Clean snapshot generated in $((SECONDS - started))s"
+}
+
+# Try the clean cache, with a bounded wait, then discard it and cold boot on failure.
+run() {
+  "$adb" start-server
+  if [[ -f "$marker" && -f "$avd/config.ini" && -d "$avd/snapshots/default_boot" ]]; then
+    if boot quick 60; then return 0; fi
+    echo '::warning::Quick Boot failed; discarding the AVD and retrying cold'
+    cp "$log" "$RUNNER_TEMP/emulator-quick-failed.log"
+    stop || true
+  fi
+  create_clean_avd
+  if ! boot cold 240; then
+    stop || true
+    echo '::error::Clean emulator failed to boot'
+    return 1
+  fi
+}
+
+case "${1:-}" in
+  prepare) prepare ;;
+  seed) seed ;;
+  run) run ;;
+  *) echo 'Usage: start_ci_emulator.sh {prepare|seed|run}' >&2; exit 2 ;;
+esac

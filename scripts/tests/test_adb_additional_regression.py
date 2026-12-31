@@ -53,6 +53,25 @@ class ScrollGeometryTests(unittest.TestCase):
         self.assertEqual(command.call_args.args[:2], ("input", "swipe"))
 
 
+class DialogTests(unittest.TestCase):
+    """Check real Android dialog casing without relaxing normal label assertions."""
+
+    def test_uppercase_button_wins_over_identically_named_title(self):
+        root = tree('<hierarchy><node class="android.widget.TextView" text="Update" enabled="true" bounds="[0,0][10,10]"/>'
+                    '<node class="android.widget.Button" text="UPDATE" enabled="true" bounds="[10,20][90,40]"/></hierarchy>')
+        with mock.patch.object(regression, "hierarchy", return_value=root):
+            self.assertEqual(regression.find("Update", enabled=True, dialog=True), (10, 20, 90, 40))
+            self.assertEqual(regression.find("Update", enabled=True), (0, 0, 10, 10))
+
+    def test_disabled_load_is_never_tapped(self):
+        root = tree('<hierarchy><node class="android.widget.Button" text="LOAD" enabled="false" bounds="[10,20][90,40]"/></hierarchy>')
+        with mock.patch.object(regression, "hierarchy", return_value=root), mock.patch.object(regression.time, "sleep"), mock.patch.object(regression, "command") as command:
+            self.assertEqual(regression.find("Load", enabled=False, dialog=True), (10, 20, 90, 40))
+            with self.assertRaises(AssertionError):
+                regression.click("Load", dialog=True)
+            command.assert_not_called()
+
+
 class ScenarioSelectionTests(unittest.TestCase):
     """Fast host tests guarantee list/select/all and failed-case reporting semantics."""
 

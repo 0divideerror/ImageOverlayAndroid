@@ -203,20 +203,33 @@ jobs:
       - name: Cleanup signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/imageoverlay.jks"
-  adb-regression:
+  adb-shards:
+    name: adb-shard / ${{ matrix.shard }}
     needs: [ci-plan, build]
     if: needs.ci-plan.outputs.adb == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [editor, lifecycle, saved-sets, collection]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
       ANDROID_SERIAL: emulator-5554
+      ADB_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: ImageOverlay-debug
           path: ${{ runner.temp }}/apk
+      - name: Cache Python package downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ci-pip-cache
+          key: ci-pip-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements.txt') }}
       - name: Prepare ADB test dependencies
+        env:
+          PIP_CACHE_DIR: ${{ runner.temp }}/ci-pip-cache
         run: |
           if [[ ! -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf ]]; then
             sudo apt-get update
@@ -227,28 +240,43 @@ jobs:
       - name: Boot clean emulator
         id: boot
         uses: ./.github/actions/android-emulator
+        with:
+          seed-snapshot: ${{ matrix.shard == 'editor' && 'true' || 'false' }}
       - name: Install the verified build artifact
         id: install
         run: adb install -g "$RUNNER_TEMP/apk/app-debug.apk"
-      - name: Run ADB regression tests (no video)
-        run: |
-          "$RUNNER_TEMP/demo-venv/bin/python" -u scripts/capture_demo.py --e2e-only
-          "$RUNNER_TEMP/demo-venv/bin/python" -u scripts/adb_additional_regression.py
+      - name: Run this ADB shard (no video)
+        run: '"$RUNNER_TEMP/demo-venv/bin/python" -u scripts/adb_shards.py --shard "$ADB_SHARD"'
       - name: Collect ADB diagnostics
         if: always()
         run: adb logcat -d -v threadtime > "$RUNNER_TEMP/adb-logcat.log" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ImageOverlay-adb-results
+          name: ImageOverlay-adb-results-${{ matrix.shard }}
           path: |
-            ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/emulator*.log
             ${{ runner.temp }}/adb-logcat.log
             ${{ runner.temp }}/adb-diagnostics/
           if-no-files-found: warn
       - name: Stop emulator
         if: always()
         run: adb -s emulator-5554 emu kill || true
+  # Preserve the required job name while demanding that the matrix actually succeeds.
+  adb-regression:
+    needs: [ci-plan, adb-shards]
+    if: always() && needs.ci-plan.outputs.adb == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every ADB shard
+        env:
+          SHARDS_RESULT: ${{ needs.adb-shards.result }}
+        run: |
+          if [[ "$SHARDS_RESULT" != success ]]; then
+            echo "::error::ADB matrix result is $SHARDS_RESULT. Check each adb-shard job for the failing case."
+            exit 1
+          fi
   # Stable required check; only the trusted change policy may justify skipping.
   ui-test:
     needs: [ci-plan, metadata, build, adb-regression, app-sast, dependency-audit]
@@ -283,6 +311,10 @@ jobs:
             esac
           }
           check "$BUILD_REQUIRED" "$BUILD_RESULT"
+          if [[ "$ADB_REQUIRED" == true && "$ADB_RESULT" != success ]]; then
+            echo "::error::ADB regression result is $ADB_RESULT. See adb-shard logs for the failing case."
+            exit 1
+          fi
           check "$ADB_REQUIRED" "$ADB_RESULT"
           check "$SAST_REQUIRED" "$SAST_RESULT"
           [[ "$NPM_REQUIRED" == true || "$NPM_REQUIRED" == false ]]

@@ -121,7 +121,7 @@ def visible_labels(root):
             and (node.get("text") or node.get("content-desc"))][:60]
 
 
-def find(label, *, prefix=False, enabled=None, scroll=None, package=None):
+def find(label, *, prefix=False, enabled=None, scroll=None, package=None, dialog=False):
     """Poll a fresh UI tree and scroll within the real viewport only when necessary."""
     root = None
     previous_labels = None
@@ -132,7 +132,13 @@ def find(label, *, prefix=False, enabled=None, scroll=None, package=None):
             matches = []
             for node in root.iter("node"):
                 values = (node.get("text", ""), node.get("content-desc", ""))
-                if not any(x.startswith(label) if prefix else x == label for x in values):
+                if dialog:
+                    # Android AlertDialog renders button text in uppercase on some themes.
+                    # Restrict case folding to the button, never a matching dialog title.
+                    if (node.get("class") != "android.widget.Button"
+                            or node.get("text", "").casefold() != label.casefold()):
+                        continue
+                elif not any(x.startswith(label) if prefix else x == label for x in values):
                     continue
                 if enabled is not None and (node.get("enabled") == "true") != enabled:
                     continue
@@ -156,8 +162,8 @@ def find(label, *, prefix=False, enabled=None, scroll=None, package=None):
     raise AssertionError(f"Visible UI not found: {label!r} (enabled={enabled}); "
                          f"visible labels={visible_labels(root)!r}")
 
-def click(label, *, prefix=False, scroll=None):
-    l, t, r, b = find(label, prefix=prefix, enabled=True, scroll=scroll)
+def click(label, *, prefix=False, scroll=None, dialog=False):
+    l, t, r, b = find(label, prefix=prefix, enabled=True, scroll=scroll, dialog=dialog)
     command("input", "tap", str((l+r)//2), str((t+b)//2))
 
 
@@ -294,7 +300,7 @@ def saved_set_regressions():
     find("Save current set", enabled=False)
     click("Preview Reference receipt.", prefix=True)
     find("Restore the saved image, crop and page layout.")
-    click("Load")
+    click("Load", dialog=True)
     restored = wait_state("saved fields restored", lambda s: editing(s) == editing(original))
     assert restored["sets"] == initial["sets"] and not restored["running"]
 
@@ -302,16 +308,16 @@ def saved_set_regressions():
     old = named(state(), "Reference receipt")
     click("My sets")
     click("Update Reference receipt")
-    click("Cancel")
+    click("Cancel", dialog=True)
     assert named(state(), "Reference receipt") == old
     click("Update Reference receipt")
-    click("Update")
+    click("Update", dialog=True)
     wait_state("confirmed update changes edits and timestamp",
                lambda s: any(v["name"] == old["name"] and v["cuts"] == ""
                              and v["timestamp"] > old["timestamp"] for v in s["sets"]))
     click("Preview Reference receipt.", prefix=True)
     find("Restore the saved image, crop and page layout.")
-    click("Load")
+    click("Load", dialog=True)
     find("Image selected")
     restored = state()
     assert restored["cuts"] == "" and restored["overlap"] == 0 and restored["crop"] == [0, 0, 0, 0]
@@ -321,8 +327,8 @@ def saved_set_regressions():
     click("My sets")
     click("Preview Missing receipt.", prefix=True)
     find("The original image was deleted or cannot be accessed. Check the image or update the set.")
-    find("Load", enabled=False)
-    click("Cancel")
+    find("Load", enabled=False, dialog=True)
+    click("Cancel", dialog=True)
     find("Preview Missing receipt.", prefix=True)
     after = state()
     assert editing(after) == editing(before) and after["sets"] == before["sets"]
@@ -332,12 +338,12 @@ def saved_set_regressions():
     click("My sets")
     click("Rename Reference receipt")
     replace_text("Reference receipt", "Other receipt")
-    click("Save")
+    click("Save", dialog=True)
     find("That name is already in use.")
     assert state()["sets"] == before["sets"]
-    click("Cancel")
+    click("Cancel", dialog=True)
     click("Delete Reference receipt", scroll="down")
-    click("Cancel")
+    click("Cancel", dialog=True)
     find("Preview Reference receipt.", prefix=True, scroll="up")
     after = state()
     assert after["sets"] == before["sets"] and after["sourceExists"]
@@ -391,6 +397,8 @@ def main():
     command("run-as", PKG, "pwd")
     command("wm", "size", "1080x2400")
     command("wm", "density", "320")
+    command("settings", "put", "system", "accelerometer_rotation", "0")
+    command("settings", "put", "system", "user_rotation", "0")
     # Disable OS animation consistently even when running a single case without
     # capture_demo.py. Do not suppress app state transitions or UI assertions.
     for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
