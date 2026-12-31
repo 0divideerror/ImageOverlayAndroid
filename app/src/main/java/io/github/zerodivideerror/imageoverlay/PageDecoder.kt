@@ -3,12 +3,76 @@ package io.github.zerodivideerror.imageoverlay
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.BitmapRegionDecoder
 import android.graphics.ImageDecoder
 import android.graphics.Rect
 import android.media.ExifInterface
 
 data class PageRequest(val selection: ImageSelection, val crop: Crop, val pages: PageLayout)
+internal data class CollectionRequest(val selection: ImageSelection,val collection: ImageCollection)
+
+/** Validate all sources before accepting a collection or restoring its saved record. */
+internal fun checkCollectionReadable(context: Context,collection: ImageCollection) {
+    collection.images.forEach { checkImageReadable(context,it.uri) }
+}
+
+/** Read orientation-aware image dimensions through the same bounded checked snapshot. */
+internal fun collectionImageSize(context: Context,uri: String): PixelSize =
+    withCheckedImage(context,uri) { file,format ->
+        val options=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+        BitmapFactory.decodeFile(file.absolutePath,options)?.recycle()
+        ImageInputPolicy.checkDimensions(options.outWidth,options.outHeight)
+        // Obtain orientation metadata without allocating the full image. The actual
+        // decoder validates the resulting aspect ratio before drawing into the output.
+        val orientation=try {
+            ExifInterface(file.absolutePath).getAttributeInt(ExifInterface.TAG_ORIENTATION,ExifInterface.ORIENTATION_NORMAL)
+        } catch(_: java.io.IOException) { ExifInterface.ORIENTATION_UNDEFINED }
+          catch(_: IllegalArgumentException) { ExifInterface.ORIENTATION_UNDEFINED }
+        val rotated=orientation in listOf(ExifInterface.ORIENTATION_TRANSPOSE,ExifInterface.ORIENTATION_ROTATE_90,
+            ExifInterface.ORIENTATION_TRANSVERSE,ExifInterface.ORIENTATION_ROTATE_270)
+        if(!format.accepts(options.outMimeType)) throw ImageRejectedException()
+        if(rotated) PixelSize(options.outHeight,options.outWidth) else PixelSize(options.outWidth,options.outHeight)
+    }
+
+/** Render one collection page, decoding a single source or just the intersecting joined regions. */
+internal fun loadCollectionPage(context: Context,request: CollectionRequest,maxSide: Int=2048): Bitmap {
+    val collection=request.collection
+    if(collection.mode==CollectionMode.INDIVIDUAL) {
+        val (source,pages)=collection.individualPage()
+        return loadPage(context,PageRequest(ImageSelection(source.uri,request.selection.revision),source.crop,pages),maxSide)
+    }
+    val sizes=collection.images.map { collectionImageSize(context,it.uri) }
+    val plan=JoinedPagePlanner.plan(collection,sizes,maxSide)
+    val buffer=Bitmap.createBitmap(plan.size.width,plan.size.height,Bitmap.Config.ARGB_8888)
+    try {
+        val canvas=Canvas(buffer)
+        val paint=Paint(Paint.FILTER_BITMAP_FLAG)
+        for(slice in plan.slices) {
+            if(Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException("Collection cancelled")
+            val expected=sizes[slice.sourceIndex]
+            val r=slice.source
+            // Source aspect can change between header inspection and decode. Reject
+            // inconsistent proportions instead of indexing outside the new bitmap.
+            val region=decodeRegion(context,collection.images[slice.sourceIndex].uri,maxSide) { w,h ->
+                val sx=w.toDouble()/expected.width; val sy=h.toDouble()/expected.height
+                if(kotlin.math.abs(sx-sy)>maxOf(1.0/expected.width,1.0/expected.height)*2) throw ImageRejectedException()
+                val l=(r.left*sx).toInt().coerceIn(0,w-1)
+                val t=(r.top*sy).toInt().coerceIn(0,h-1)
+                val right=kotlin.math.ceil(r.right*sx).toInt().coerceIn(l+1,w)
+                val bottom=kotlin.math.ceil(r.bottom*sy).toInt().coerceIn(t+1,h)
+                intArrayOf(l,t,right,bottom)
+            }.bitmap
+            try { canvas.drawBitmap(region,null,Rect(0,slice.destTop,plan.size.width,slice.destBottom),paint) }
+            finally { region.recycle() }
+        }
+        return checkedDecodedBitmap(buffer,maxSide)
+    } catch(e: Throwable) {
+        if(!buffer.isRecycled) buffer.recycle()
+        throw e
+    }
+}
 
 data class DecodedRegion(val bitmap: Bitmap,val region: PreviewRegion)
 

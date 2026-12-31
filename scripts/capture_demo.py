@@ -39,22 +39,41 @@ def swipe(x, y, x2, y2):
     """Swipe between screen coordinates at a fixed duration."""
     shell(f"input swipe {round(x)} {round(y)} {round(x2)} {round(y2)} 850")
 
-def bounds(attr, value, prefix=False, clickable=False):
+def try_ui_hierarchy(path="/sdcard/window.xml"):
+    """Return a fresh UI hierarchy, or None while Android has no usable accessibility root."""
+    # uiautomator can report a null root yet exit successfully. Remove any
+    # previous dump so a stale snapshot cannot accidentally satisfy an assertion.
+    shell(f"rm -f {path}")
+    try:
+        shell(f"uiautomator dump {path}")
+        root = ET.fromstring(shell(f"cat {path}"))
+    except (subprocess.CalledProcessError, ET.ParseError):
+        return None
+    if root.tag != "hierarchy" or next(root.iter("node"), None) is None:
+        return None
+    return root
+
+
+def bounds(attr, value, prefix=False, clickable=False, enabled=False, focused=False):
     """Poll the accessibility hierarchy for the matching attribute and return its screen bounds."""
     for _ in range(6):
-        shell("uiautomator dump /sdcard/window.xml")
-        root = ET.fromstring(shell("cat /sdcard/window.xml"))
+        root = try_ui_hierarchy()
+        if root is None:
+            time.sleep(1)
+            continue
         for node in root.iter("node"):
-            if (node.get(attr,"").startswith(value) if prefix else node.get(attr)==value) and (not clickable or node.get("clickable")=="true"):
+            if (node.get(attr,"").startswith(value) if prefix else node.get(attr)==value) and (not clickable or node.get("clickable")=="true") and (not enabled or node.get("enabled")=="true") and (not focused or node.get("focused")=="true"):
                 return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
         time.sleep(1)
-    raise RuntimeError(f"UI element not found: {value}")
+    raise RuntimeError(f"UI element not found: {value}; visible UI: " + str([(n.get("text"), n.get("content-desc"), n.get("enabled")) for n in (root.iter("node") if root is not None else ()) if n.get("text") or n.get("content-desc")]))
 
 def toggle_bounds(name, text, enabled=True):
     """Wait for the named overlay toggle to have the expected text and enabled state."""
     for _ in range(10):
-        shell("uiautomator dump /sdcard/window.xml")
-        root = ET.fromstring(shell("cat /sdcard/window.xml"))
+        root = try_ui_hierarchy()
+        if root is None:
+            time.sleep(1)
+            continue
         for node in root.iter("node"):
             if (node.get("resource-id", "").endswith(":id/overlay_toggle_" + name)
                 and node.get("text") == text and node.get("enabled") == str(enabled).lower()):
@@ -214,17 +233,23 @@ marks={}
 try:
     time.sleep(1.5)
     marks["crop_start"]=time.monotonic()-started
-    swipe(center_x, image_top, center_x, image_top + 260*scale)
-    time.sleep(1)
-    assert float(pref_values().get("top", 0)) > .10, "Crop did not change"
+    # Read the live rectangle immediately before the gesture (configuration
+    # updates on slow CI emulators can lag behind the first hierarchy dump).
+    l,t,r,b=bounds("content-desc","画像のトリミングプレビュー")
+    scale=min((r-l-2*pad)/900,(b-t-2*pad)/2000)
+    image_top=(t+b-2000*scale)/2
+    center_x=(l+r)/2
+    swipe(center_x,image_top,center_x,image_top+260*scale)
+    cropped=wait_prefs("Crop did not change",lambda p: float(p.get("top",0))>.10)
+    # Use persisted crop, not an assumed exact number of gesture pixels.
     marks["pages_start"]=time.monotonic()-started
     for _ in range(2):
         tap((plus[0]+plus[2])/2,(plus[1]+plus[3])/2)
         time.sleep(.4)
     assert len(pref_values()["pageCuts"].split(","))==2, "Page split did not persist"
     # Adjust the first divider slightly: custom page boundaries must persist.
-    cropped_top=image_top+260*scale
-    actual_height=1740*scale
+    cropped_top=image_top+2000*scale*float(cropped["top"])
+    actual_height=2000*scale*(1-float(cropped["top"]))
     cut_y=cropped_top+actual_height/3
     swipe(center_x,cut_y,center_x,cut_y-18)
     time.sleep(.5)
@@ -433,7 +458,11 @@ for _ in range(20):
     activities=shell("dumpsys activity activities").decode()
     resumed=[line for line in activities.splitlines() if "ResumedActivity" in line or "mResumedActivity" in line]
     if any("documentsui" in line.lower() for line in resumed):
-        break
+        # Wait for a real interactive hierarchy; a resumed Activity alone can
+        # still be blocked on provider initialization.
+        picker = try_ui_hierarchy("/sdcard/picker.xml")
+        if picker is not None and any("documentsui" in n.get("package","").lower() and n.get("enabled")=="true" and n.get("clickable")=="true" for n in picker.iter("node")):
+            break
     time.sleep(.5)
 else:
     raise AssertionError("Empty preview did not open the document picker")
@@ -583,3 +612,72 @@ shell("input keyevent KEYCODE_BACK")
 assert_no_selection()
 assert not pref_values().get("savedSets")
 print("PASS: saved set search, rename, update, missing source and deletion")
+
+# Exercise the collection editor, cross-source page changes, joined mode and saved
+# record on the real app using private test files (no device's personal images).
+shell(f"am force-stop {PKG}")
+for filename, data in (("multi-a.png",demo_image(False)),("multi-b.png",demo_image(True))):
+    shell(f"run-as {PKG} sh -c 'cat > files/{filename}'",data)
+uris=[f"file://{path}/files/multi-{suffix}.png" for suffix in ("a","b")]
+rows=["|".join([base64.urlsafe_b64encode(uri.encode()).decode().rstrip("="),"0.0","0.0","0.0","0.0","","0"]) for uri in uris]
+initial="c1|INDIVIDUAL|0|0||0;"+";".join(rows)
+root=ET.Element("map")
+ET.SubElement(root,"string",name="uri").text=uris[0]
+ET.SubElement(root,"string",name="collection").text=initial
+shell(f"run-as {PKG} sh -c 'cat > shared_prefs/overlay.xml'",ET.tostring(root))
+shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
+bounds("text","画像を選択しました")
+press("画像の管理 (1/2)")
+press("画像の管理")
+tap_bounds(bounds("content-desc","画像 2を上へ"))
+wait_prefs("collection reorder",lambda p: p.get("collection","").split(";")[1]==rows[1])
+# Edited source stays the same after reordering, but page order changes.
+shell("input keyevent KEYCODE_BACK")
+bounds("text","画像の管理 (2/2)")
+press("画像の管理 (2/2)")
+press("画像の管理")
+tap_bounds(bounds("content-desc","複数画像の表示方法"))
+press("縦に連結して表示")
+wait_prefs("joined mode persisted",lambda p: p.get("collection","").startswith("c1|JOINED|"))
+tap_bounds(bounds("content-desc","ページ数を増やす"))
+wait_prefs("joined two page layout",lambda p: p.get("collection","").split(";")[0].split("|")[4]=="0.5")
+shell("input keyevent KEYCODE_BACK")
+press("マイセット")
+tap_bounds(bounds("text","現在の設定を保存",enabled=True))
+# Wait for the actual input field to receive focus before sending ADB text.
+bounds("class","android.widget.EditText",focused=True)
+shell("input text MultiSet")
+bounds("text","MultiSet",focused=True)
+tap_bounds(bounds("text","保存",clickable=True,enabled=True))
+# The write is asynchronous; assert the exact named record and payload first.
+encoded_name=base64.urlsafe_b64encode(b"MultiSet").decode().rstrip("=")
+saved=wait_prefs("saved set v3",lambda p: any(line.startswith("v3|"+encoded_name+"|") for line in (p.get("savedSets") or "").splitlines()))
+record=next(line.split("|") for line in saved["savedSets"].splitlines() if line.startswith("v3|"+encoded_name+"|"))
+assert base64.urlsafe_b64decode(record[2]+"="*(-len(record[2])%4)).decode()==saved["collection"]
+bounds("content-desc","MultiSet のプレビュー",prefix=True)
+tap_bounds(bounds("content-desc","戻る"))
+tap_bounds(bounds("content-desc","画像の選択を解除"))
+assert_no_selection()
+press("マイセット")
+tap_bounds(bounds("content-desc","MultiSet のプレビュー",prefix=True))
+bounds("text","保存時の画像・トリミング・ページ分割を復元します。")
+press("読み込み")
+bounds("text","画像を選択しました")
+restored=wait_prefs("joined collection restored",lambda p: p.get("collection","").startswith("c1|JOINED|"))
+assert restored["collection"].split(";")[1:]==[rows[1],rows[0]]
+press("オーバーレイ表示")
+bounds("text","表示を終了")
+shell("input keyevent KEYCODE_HOME")
+time.sleep(2)
+# A real overlay must be attached above home. Use a short drag to persist the geometry.
+swipe(360,780,220,390)
+geometry=wait_prefs("joined overlay attached and movable",lambda p: "width" in p and int(p.get("y","9999"))<500)
+tap(int(geometry["x"])+int(geometry["width"])/2,int(geometry["y"])+36+int(geometry["height"])/2)
+time.sleep(.3)
+tap(int(geometry["x"])+int(geometry["width"])*.86,int(geometry["y"])+36+int(geometry["height"])-33)
+wait_prefs("joined page navigation",lambda p: p.get("collection","").split(";")[0].split("|")[3]=="1")
+shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
+press("表示を終了")
+tap_bounds(bounds("content-desc","画像の選択を解除"))
+assert_no_selection()
+print("PASS: multi-image reorder, joined page layout, My Sets, overlay and page navigation")

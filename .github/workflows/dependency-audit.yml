@@ -25,7 +25,7 @@ jobs:
         run: npm audit --audit-level=low --package-lock-only
   maven-and-python:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,24 +34,46 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Read Gradle version
+        id: gradle-version
+        run: echo "version=$(cat gradle-version.txt)" >> "$GITHUB_OUTPUT"
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.11.1'
+          gradle-version: ${{ steps.gradle-version.outputs.version }}
       - name: Resolve Android app, test and Gradle plugin dependencies
         run: gradle --no-daemon --init-script scripts/gradle-audit.init.gradle exportAuditDependencies
-      - name: Check out tested base for Dependabot remediation comparison
-        if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+      - name: Check out actual tested base for every PR
+        if: github.event_name == 'pull_request'
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: audit-base
           persist-credentials: false
       - name: Resolve Maven coordinates on tested base
-        if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+        if: github.event_name == 'pull_request'
         working-directory: audit-base
-        run: gradle --no-daemon --init-script ../scripts/gradle-audit.init.gradle exportAuditDependencies
+        run: |
+          set -euo pipefail
+          # The base may use an older Gradle version than the proposed toolchain.
+          version=$(cat gradle-version.txt 2>/dev/null || echo 8.11.1)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          if [[ "$version" == "$(cat ../gradle-version.txt)" ]]; then
+            executable=$(command -v gradle)
+          else
+            distribution="gradle-$version-bin.zip"
+            url="https://services.gradle.org/distributions/$distribution"
+            curl --fail --retry 3 --location "$url" -o "$RUNNER_TEMP/$distribution"
+            checksum=$(curl --fail --retry 3 --location "$url.sha256")
+            [[ "$checksum" =~ ^[a-fA-F0-9]{64}$ ]]
+            echo "$checksum  $RUNNER_TEMP/$distribution" | sha256sum -c
+            unzip -q "$RUNNER_TEMP/$distribution" -d "$RUNNER_TEMP"
+            executable="$RUNNER_TEMP/gradle-$version/bin/gradle"
+          fi
+          "$executable" --no-daemon --init-script ../scripts/gradle-audit.init.gradle exportAuditDependencies
+          cp build/audit/gradle.lockfile ../build/audit/base.gradle.lockfile
       - name: Audit resolved Maven coordinates and Python fixture dependencies
         env:
+          IS_PR: ${{ github.event_name == 'pull_request' }}
           REMEDIATION: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
         run: |
           set -euo pipefail
@@ -72,15 +94,16 @@ jobs:
           if (int(sys.argv[2]) == 1) != bool(count):
               raise SystemExit("Inconsistent OSV exit status and report")
           PY
-            SCAN_RC="$rc"
           }
           scan "$PWD" "$PWD/build/audit/head.json"
-          if [[ "$REMEDIATION" == true ]]; then
+          args=(--head build/audit/head.json --head-lock build/audit/gradle.lockfile
+            --exceptions security/dependency-exceptions.json)
+          if [[ "$IS_PR" == true ]]; then
             scan "$PWD/audit-base" "$PWD/build/audit/base.json"
-            python3 scripts/check_audit_delta.py build/audit/base.json build/audit/head.json
-          else
-            python3 scripts/check_audit_delta.py build/audit/head.json build/audit/head.json
+            args+=(--base build/audit/base.json --base-lock build/audit/base.gradle.lockfile)
           fi
+          if [[ "$REMEDIATION" == true ]]; then args+=(--require-improvement); fi
+          python3 scripts/check_audit_delta.py "${args[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

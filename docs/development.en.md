@@ -8,7 +8,7 @@ See the [design documentation](README.md) for the specification, architecture an
 
 Kotlin / Android SDK / native Views / WindowManager (TYPE_APPLICATION_OVERLAY) / Foreground Service / Storage Access Framework.
 
-Requires JDK 17, Gradle 8.11.1 and Android SDK 35.
+Requires JDK 17, Gradle 9.5.0 and Android SDK 35.
 
 ```bash
 gradle testDebugUnitTest jacocoDebugUnitTestReport lintDebug assembleDebug

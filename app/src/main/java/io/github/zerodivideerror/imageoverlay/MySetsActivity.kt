@@ -148,8 +148,8 @@ class MySetsActivity : Activity() {
         return getString(R.string.saved_at,date)
     }
     /** Format the page count using the localized plural or the unsplit-image label. */
-    private fun pageLabel(set: SavedSet)=if(set.pages.count==1) getString(R.string.no_pages)
-        else resources.getQuantityString(R.plurals.page_count,set.pages.count,set.pages.count)
+    private fun pageLabel(set: SavedSet)=if(set.pageCount==1) getString(R.string.no_pages)
+        else resources.getQuantityString(R.plurals.page_count,set.pageCount,set.pageCount)
     private inner class SetsAdapter: BaseAdapter() {
         var items: List<SavedSet> = emptyList()
         /** Return the number of currently filtered saved sets. */
@@ -188,6 +188,7 @@ class MySetsActivity : Activity() {
                     setTextColor(muted); setOnClickListener { detail(set) }
                     importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(6) })
+                if(set.collection!=null) addView(label(getString(R.string.collection_saved_count,set.collection.images.size),13).apply { setTextColor(muted) })
                 addView(label(pageLabel(set),13).apply {
                     setTextColor(muted); setOnClickListener { detail(set) }
                     importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -216,20 +217,36 @@ class MySetsActivity : Activity() {
             filters=arrayOf(android.text.InputFilter.LengthFilter(SavedSetCodec.MAX_NAME_LENGTH))
             setText(set?.name.orEmpty()); selectAll()
         }
-        val container=FrameLayout(this).apply {
-            setPadding(dp(24),dp(6),dp(24),0); addView(field,FrameLayout.LayoutParams(-1,-2))
+        val validation=label("",14).apply {
+            setTextColor(0xFF9D3D39.toInt())
+            visibility=View.GONE
+            accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
+        val container=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(24),dp(6),dp(24),0)
+            addView(field,LinearLayout.LayoutParams(-1,-2))
+            addView(validation,LinearLayout.LayoutParams(-1,-2))
+        }
+        field.addTextChangedListener(object: TextWatcher {
+            /** No preparation is needed before editing a name. */
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+            /** Clear the previous validation message when the user edits the name. */
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { validation.visibility=View.GONE }
+            /** No further work is needed after editing a name. */
+            override fun afterTextChanged(s:Editable?) {}
+        })
         val dialog=AlertDialog.Builder(this)
             .setTitle(if(set==null) R.string.save_current_set else R.string.rename_set)
             .setView(container).setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.save,null).create()
         showDialog(dialog)
         field.requestFocus()
-        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val name=field.text.toString().trim()
-            if(name.isEmpty()) { field.error=getString(R.string.set_name_required); return@setOnClickListener }
+            if(name.isEmpty()) { validation.setText(R.string.set_name_required); validation.visibility=View.VISIBLE; return@setOnClickListener }
             if(set!=null) {
-                if(state.savedSets.any { it.name==name && it.name!=set.name }) field.error=getString(R.string.set_name_conflict)
+                if(state.savedSets.any { it.name==name && it.name!=set.name }) { validation.setText(R.string.set_name_conflict); validation.visibility=View.VISIBLE }
                 else if(state.renameSet(set.name,name)) { dialog.dismiss(); refresh(); toast(R.string.set_renamed) }
                 else toast(R.string.set_write_error)
             } else if(state.savedSets.any { it.name==name }) {
@@ -250,19 +267,23 @@ class MySetsActivity : Activity() {
         // Provider I/O can block; verify the source off the UI thread and recheck identity.
         saving=true; refresh()
         val ctx=applicationContext
+        val snapshot=state.multiCollection
         val target=WeakReference(this)
         val main=Handler(Looper.getMainLooper())
         saveJob=saveWorker.submit {
-            val readable=runCatching { checkImageReadable(ctx,selected.uri) }.isSuccess
-            main.post { target.get()?.completeSave(name,update,selected,original,readable) }
+            val readable=runCatching {
+                if(snapshot!=null) checkCollectionReadable(ctx,snapshot)
+                else checkImageReadable(ctx,selected.uri)
+            }.isSuccess
+            main.post { target.get()?.completeSave(name,update,selected,original,snapshot,readable) }
         }
         return true
     }
     /** Commit the set only if the image is readable and the captured selection and record are unchanged. */
-    private fun completeSave(name:String,update:Boolean,selected:ImageSelection,original:SavedSet?,readable:Boolean) {
+    private fun completeSave(name:String,update:Boolean,selected:ImageSelection,original:SavedSet?,snapshot:ImageCollection?,readable:Boolean) {
         if(isDestroyed || isFinishing) return
         saving=false; saveJob=null
-        val unchanged=state.selection==selected && hasCurrentImage() &&
+        val unchanged=state.selection==selected && state.multiCollection==snapshot && hasCurrentImage() &&
             state.savedSets.firstOrNull { it.name==name }==original
         val ok=readable && unchanged && (if(update) state.updateSet(name) else state.saveSet(name))
         toast(if(ok) R.string.set_saved else if(!readable) R.string.set_image_unavailable else R.string.set_save_error)
@@ -271,7 +292,7 @@ class MySetsActivity : Activity() {
     /** Confirm replacing the saved editing state, distinguishing same-image updates from source replacement. */
     private fun confirmUpdate(set:SavedSet) {
         if(!canSave()) return
-        val message=if(state.uri==set.uri) R.string.confirm_update_set else R.string.confirm_replace_set
+        val message=if(state.collection?.images?.map { it.uri }==(set.collection?.images?.map { it.uri } ?: listOf(set.uri))) R.string.confirm_update_set else R.string.confirm_replace_set
         showDialog(AlertDialog.Builder(this).setTitle(R.string.update_set)
             .setMessage(getString(message,set.name))
             .setNegativeButton(android.R.string.cancel,null)
@@ -308,7 +329,13 @@ class MySetsActivity : Activity() {
         val d=WeakReference(dialog); val p=WeakReference(preview); val m=WeakReference(message)
         // Only decode this selected card, at thumbnail size. No list-wide image I/O.
         detailJob=thumbnailWorker.submit {
-            val result=runCatching { loadImage(ctx,set.uri,320) }
+            val result=runCatching {
+                val collection=set.collection
+                if(collection!=null) {
+                    checkCollectionReadable(ctx,collection)
+                    loadCollectionPage(ctx,CollectionRequest(ImageSelection(collection.editor.uri,0),collection),320)
+                } else loadImage(ctx,set.uri,320)
+            }
             main.post {
                 val target=d.get(); val image=p.get(); val status=m.get()
                 if(target?.isShowing!=true || image==null || status==null) {
