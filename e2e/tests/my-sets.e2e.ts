@@ -79,9 +79,13 @@ test('SET-02 SET-03 SET-06 duplicate rename and cancelled deletion leave both re
   await screen.getByLabel('Rename Reference receipt').tap();
   await screen.getByRole('textbox').fill('Other receipt');
   await screen.getByRole('button', /^Save$/i).tap();
+  await expect(screen.getByText('That name is already in use.')).toBeVisible();
   await expect(screen.getByRole('button', /^Cancel$/i)).toBeVisible();
   assert.deepEqual(state().sets, before.sets);
   await screen.getByRole('button', /^Cancel$/i).tap();
+  // A dialog dismissal and keyboard animation are asynchronous on Android.
+  await expect(screen.getByText('That name is already in use.')).toBeHidden();
+  await screen.scrollUntilVisible(screen.getByLabel('Delete Reference receipt'), { direction: 'down' });
   await screen.getByLabel('Delete Reference receipt').tap();
   await screen.getByRole('button', /^Cancel$/i).tap();
   await expect(screen.getByLabel(/^Preview Reference receipt\./)).toBeVisible();

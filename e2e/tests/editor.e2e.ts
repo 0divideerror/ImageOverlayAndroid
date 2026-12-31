@@ -154,8 +154,20 @@ test('INFO-01 INFO-02 about screen presents privacy and license offline in both 
   await app.open();
   await expect(screen.getByText('Image selected')).toBeVisible();
   const before = state();
+  // The center of the editor is a crop gesture surface, not a scrolling surface.
+  // Swipe in the outer vertical padding instead.
+  const scrollEditor = async (target: ReturnType<typeof screen.getByText>, up = false) => {
+    for (let attempt = 0; attempt < 8 && !(await target.isVisible()); attempt++) {
+      await screen.swipe({
+        from: { x: '2%', y: up ? '25%' : '80%' },
+        to: { x: '2%', y: up ? '80%' : '25%' },
+        duration: 450,
+      });
+    }
+    await expect(target).toBeVisible();
+  };
   const about = screen.getByText('About ImageOverlay', { exact: true });
-  await screen.scrollUntilVisible(about, { direction: 'down' });
+  await scrollEditor(about);
   await about.tap();
   await expect(screen.getByText('Privacy and data handling')).toBeVisible();
   const terms = screen.getByText('License and terms', { exact: true });
@@ -164,18 +176,22 @@ test('INFO-01 INFO-02 about screen presents privacy and license offline in both 
   const full = screen.getByText('Full license (authoritative English text)');
   await screen.scrollUntilVisible(full, { direction: 'down' });
   await expect(full).toBeVisible();
-  await app.back();
-  await screen.scrollUntilVisible(screen.getByLabel('Language / 言語: English'), { direction: 'up' });
+  // The information screen has a fixed back control; wait for the editor before scrolling.
+  await screen.getByLabel('Back', { exact: true }).tap();
+  await waitState('editor is foreground after leaving About', s => /MainActivity/.test(s.foreground));
+  await scrollEditor(screen.getByLabel('Language / 言語: English'), true);
   await screen.getByLabel('Language / 言語: English').tap();
   await screen.getByText('日本語').tap();
   const japanese = screen.getByText('アプリについて', { exact: true });
-  await screen.scrollUntilVisible(japanese, { direction: 'down' });
+  await waitState('Japanese locale persisted', s => s.language === 'ja');
+  await scrollEditor(japanese);
   await japanese.tap();
   await expect(screen.getByText('プライバシー・データの取り扱い')).toBeVisible();
   const japaneseTerms = screen.getByText('ライセンス・利用条件');
   await screen.scrollUntilVisible(japaneseTerms, { direction: 'down' });
   await expect(japaneseTerms).toBeVisible();
-  await app.back();
+  await screen.getByLabel('戻る', { exact: true }).tap();
+  await waitState('editor is foreground after leaving Japanese About', s => /MainActivity/.test(s.foreground));
   assert.deepEqual(editing(state()), editing(before));
   assert.deepEqual(state().sets, before.sets);
 });

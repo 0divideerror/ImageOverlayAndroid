@@ -216,20 +216,36 @@ class MySetsActivity : Activity() {
             filters=arrayOf(android.text.InputFilter.LengthFilter(SavedSetCodec.MAX_NAME_LENGTH))
             setText(set?.name.orEmpty()); selectAll()
         }
-        val container=FrameLayout(this).apply {
-            setPadding(dp(24),dp(6),dp(24),0); addView(field,FrameLayout.LayoutParams(-1,-2))
+        val validation=label("",14).apply {
+            setTextColor(0xFF9D3D39.toInt())
+            visibility=View.GONE
+            accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
+        val container=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(24),dp(6),dp(24),0)
+            addView(field,LinearLayout.LayoutParams(-1,-2))
+            addView(validation,LinearLayout.LayoutParams(-1,-2))
+        }
+        field.addTextChangedListener(object: TextWatcher {
+            /** No preparation is needed before editing a name. */
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+            /** Clear the previous validation message when the user edits the name. */
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { validation.visibility=View.GONE }
+            /** No further work is needed after editing a name. */
+            override fun afterTextChanged(s:Editable?) {}
+        })
         val dialog=AlertDialog.Builder(this)
             .setTitle(if(set==null) R.string.save_current_set else R.string.rename_set)
             .setView(container).setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.save,null).create()
         showDialog(dialog)
         field.requestFocus()
-        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val name=field.text.toString().trim()
-            if(name.isEmpty()) { field.error=getString(R.string.set_name_required); return@setOnClickListener }
+            if(name.isEmpty()) { validation.setText(R.string.set_name_required); validation.visibility=View.VISIBLE; return@setOnClickListener }
             if(set!=null) {
-                if(state.savedSets.any { it.name==name && it.name!=set.name }) field.error=getString(R.string.set_name_conflict)
+                if(state.savedSets.any { it.name==name && it.name!=set.name }) { validation.setText(R.string.set_name_conflict); validation.visibility=View.VISIBLE }
                 else if(state.renameSet(set.name,name)) { dialog.dismiss(); refresh(); toast(R.string.set_renamed) }
                 else toast(R.string.set_write_error)
             } else if(state.savedSets.any { it.name==name }) {
