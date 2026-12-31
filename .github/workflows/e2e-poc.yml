@@ -13,7 +13,7 @@ concurrency:
 jobs:
   locator-poc:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       ANDROID_SERIAL: emulator-5554
       E2E_TELEMETRY_DISABLED: '1'

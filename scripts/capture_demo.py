@@ -34,13 +34,13 @@ def swipe(x, y, x2, y2):
     """Swipe between screen coordinates at a fixed duration."""
     shell(f"input swipe {round(x)} {round(y)} {round(x2)} {round(y2)} 850")
 
-def bounds(attr, value, prefix=False):
+def bounds(attr, value, prefix=False, clickable=False):
     """Poll the accessibility hierarchy for the matching attribute and return its screen bounds."""
     for _ in range(6):
         shell("uiautomator dump /sdcard/window.xml")
         root = ET.fromstring(shell("cat /sdcard/window.xml"))
         for node in root.iter("node"):
-            if (node.get(attr,"").startswith(value) if prefix else node.get(attr)==value):
+            if (node.get(attr,"").startswith(value) if prefix else node.get(attr)==value) and (not clickable or node.get("clickable")=="true"):
                 return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
         time.sleep(1)
     raise RuntimeError(f"UI element not found: {value}")
@@ -208,7 +208,7 @@ finally:
 if not E2E_ONLY:
     adb("pull", "/sdcard/imageoverlay-demo.mp4", str(OUT/"demo.mp4"))
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(OUT/"demo.mp4"),
-                    "-vf", "fps=10,scale=360:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b]paletteuse",
+                    "-filter_complex", "[0:v]fps=10,scale=360:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse",
                     "-loop", "0", str(OUT/"demo.gif")], check=True)
     assert (OUT/"demo.mp4").stat().st_size > 10000
 
@@ -359,7 +359,7 @@ updated=pref_values()
 press("マイセット")
 before_update=pref_values()["savedSets"]
 tap_bounds(bounds("content-desc","DemoSet を更新"))
-press("更新")
+tap_bounds(bounds("text","更新",clickable=True))
 for _ in range(20):
     if pref_values()["savedSets"]!=before_update: break
     time.sleep(.3)

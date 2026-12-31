@@ -144,3 +144,5 @@
 | LOC | AppLanguage | LanguageChoiceTest、ADB |
 
 Lean が証明する範囲は [形式仕様](formal-verification.md) を参照。テストや証明が存在することと当該コミットで実行成功したことは区別する。OS動作、UI、画像デコード、メモリリークについてはCIの結果と実機確認が別途必要。
+
+E2Eフレームワークのケースと仕様IDの対応、および未検証範囲は [E2E scenario coverage](../e2e/README.md) を参照。

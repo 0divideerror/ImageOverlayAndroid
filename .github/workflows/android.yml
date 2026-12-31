@@ -105,7 +105,7 @@ jobs:
   ui-test:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       E2E_TELEMETRY_DISABLED: '1'
     steps:

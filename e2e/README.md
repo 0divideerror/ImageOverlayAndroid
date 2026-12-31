@@ -1,7 +1,7 @@
-# e2e framework PoC
+# Android E2E suite
 
-This is an experimental suite using [e2e](https://github.com/e2e-inc/e2e)
-and its Android engine. It does not replace the ADB smoke suite or gate a release.
+This suite uses [e2e](https://github.com/e2e-inc/e2e)
+and its Android engine. Deterministic cases are part of Android CI and the release gate; AI cases remain opt-in. The independent ADB regression suite also runs.
 
 ## Deterministic (no API key)
 Install the debug APK on a disposable Android API 35 emulator. Node 24.8+
@@ -20,7 +20,7 @@ npm test
 serials and a non-debug package; it clears the preview app's data before every
 test and creates a synthetic image and English settings. The release package
 and personal images are never used. The CI workflow configures its own device.
-The test uses accessibility locators rather than screen coordinates; the
+Tests use accessibility locators rather than screen coordinates; the
 report and failure artifacts are in `.e2e/`.
 
 ## Optional natural-language PoC (subscription login, local only)
@@ -51,7 +51,7 @@ Consult [e2e subscriptions](https://e2e.com/docs/subscriptions) for details.
    New repository secret**, name it `OPENAI_API_KEY`, and save the key there.
    Never put it in a commit, workflow input, issue, chat, or log.
 3. Go to **Actions → AI-driven Android E2E (opt-in) → Run workflow**,
-   select the trusted `main` branch, and choose an accessible OpenAI API
+   select the trusted `main` branch, choose a suite (all, smoke, editor, or my-sets) and an accessible OpenAI API
    model (default: `gpt-4.1-mini`). The model needs tool calling; image
    input is useful for agent screenshots.
 4. Download the **imageoverlay-ai-e2e-results** artifact: JUnit XML,
@@ -66,8 +66,8 @@ call a paid model. It checks the secret before provisioning the emulator,
 uses read-only repository permissions and does not retain checkout credentials.
 The secret is scoped to credential checks and the test step, not the build.
 The configuration sets cache off, one worker, no retries, a four-minute
-test timeout and at most 20 model-call turns and 20 actions per agent step,
-so a single run is bounded but its actual API cost still depends on token
+test timeout and at most 20 model-call turns and 20 actions per agent step. Each current case uses one agent step, so the all-suite run (eight cases) has a configured maximum of 160 model-call turns,
+subject also to the 45-minute job timeout. A single run is bounded but its actual API cost still depends on token
 usage and provider pricing. GitHub's job timeout adds a separate limit.
 Only run code you trust with the secret. The API sends the test instructions
 and synthetic screen context to OpenAI; no personal photos or release app data.
@@ -83,6 +83,22 @@ npm run test:agent:api
 ```
 
 The local OAuth option above is unchanged. Test discovery does not need an API
-key; actual API-backed execution does. The initial scenario's deterministic
-assertion confirms the named set card appears; it does not independently prove
-that every previous setting is unchanged. See `agent-tests/my-sets.e2e.ts`.
+key; actual API-backed execution does. The scenarios verify accessibly visible controls/results and/or independently read debug preferences and service state. The agent's success claim alone is never enough.
+
+
+## 仕様との対応（scenario coverage）
+
+Each case starts with a freshly reset preview package and synthetic data. Fixture setup is not counted as a user operation. Tests use specification IDs from [docs/specification.md](../docs/specification.md).
+
+| 仕様 | Deterministic | AI (opt-in) |
+|---|---|---|
+| IMG-01 | Existing/empty picker cancellation; verify system picker actually opened | — |
+| IMG-04/05, SEC-IMG-01 | Clear selection; invalid and missing source; original/set retention | Clear selection with set retained |
+| EDIT-01/02/03/04 | Zoom, crop reset, page count and overlap retention | Reset crop and split into three overlapping pages |
+| OVL-01/02/05/06 | Start/stop, permission denial, restart and touch-through persistence | Start actual service |
+| SET-01/02/03/04/05/06/07/08 | Create/rename/search/delete; update confirmation; restore after clear; unavailable original; duplicate-name/cancel handling | Create, rename/search, restore, missing source, delete one |
+| LOC-02 | Language change and persistence | — |
+
+There are **15 deterministic cases and 8 AI cases**. The ADB suite additionally exercises crop/page-divider dragging, overlay movement/page controls, rotation and the two toggles. The fixture uses debug-only private synthetic images rather than SAF for selected-image setup; actual SAF selection success, strict memory exhaustion, storage write failure, permission revocation races, multi-touch/visual fidelity and decoder exploit resistance are not proved by these cases. These are separate validation tasks. Unit tests and Lean cover state rules beyond E2E.
+
+Use npm test -- --grep 'SET-05' or npm run test:agent:api -- --grep 'SET-05' to target a specification ID, rather than spending API calls on the whole suite.

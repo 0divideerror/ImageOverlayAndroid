@@ -123,9 +123,11 @@ Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-
 
 ### e2e フレームワーク（PoC）
 
-既存のADBテストとは別に、[e2e](https://github.com/e2e-inc/e2e) によるAndroid UIテストを試験導入しました。通常のAndroid CIでは同じ専用エミュレーターでAPIキー不要のロケーター方式を実行し、自然言語操作はローカルのOAuth方式に加え、OpenAI APIキーをGitHub Secretsに登録して **AI-driven Android E2E (opt-in)** を手動実行できます（通常CIでは課金しません）。詳細は [e2e/README.md](e2e/README.md) を参照してください。
+既存のADBテストとは別に、[e2e](https://github.com/e2e-inc/e2e) によるAndroid UIテストを導入しました。通常のAndroid CIでは同じ専用エミュレーターでAPIキー不要のロケーター方式を実行し、自然言語操作はローカルのOAuth方式に加え、OpenAI APIキーをGitHub Secretsに登録して **AI-driven Android E2E (opt-in)** を手動実行できます（通常CIでは課金しません）。詳細は [e2e/README.md](e2e/README.md) を参照してください。
 
 ### Security
 
 - [画像入力のセキュリティレビュー](docs/security-review.md)
 - [依存関係監査・自動更新](docs/dependency-security.md)
+
+E2Eフレームワークのケース数：API不要の15ケース、手動のAI駆動8ケース。仕様ID付きの対応表は [e2e/README.md](e2e/README.md) を参照。
