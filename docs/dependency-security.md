@@ -6,7 +6,7 @@
 - Python: CIのみのPillowを固定し、OSVで監査する。
 - Gradleの依存関係をGitHub Dependency Graphにも定期提出し、Dependabotが対応する脆弱性について警告・修正PRを出せるようにする。npm、Gradle、Python、GitHub Actionsのバージョン更新PRも定期作成する。
 - 更新PRの自動マージ: Android CIの単体テスト、Lint、ビルド、ADB、モデル非依存のE2E、監査が成功し、Dependabot本人の未変更のPRヘッド・同一ベースであることを確認。既存の未修正脆弱性が残る場合、Dependabot PRに限りベースとの監査結果を比較し、新規指摘ゼロかつ総指摘数減少を必須とする（通常push・定期・リリース監査は全件厳格）。単一の通常semverパッチ／非0メジャーのマイナー更新に限定してsquash mergeする。ワークフロー更新、メジャー、0.xのマイナー、グループ化更新、ベース更新、テスト失敗、修正バージョンなしは手動レビュー。
-- 自動マージの権限を持つworkflow_runはPRコードをcheckout・実行しない。GitHubのAPIからメタデータを確認する。AI E2Eは有料APIを利用するため従来通り手動のみ。
+- 自動マージの権限を持つworkflow_runはPRコードをcheckout・実行しない。GitHubのAPIからメタデータを確認する。AI E2Eは有料APIを利用するため、手動実行またはmainへの明示的な起動リクエスト変更のみ。依存更新PRや通常pushからは起動しない。
 - リリースの公開にはビルド、UI回帰テスト、監査の成功を要求する。依存更新でAPKの新タグや自動リリースは作らない。
 
 ## リポジトリ側の設定

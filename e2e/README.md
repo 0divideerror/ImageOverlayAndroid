@@ -61,8 +61,7 @@ Consult [e2e subscriptions](https://e2e.com/docs/subscriptions) for details.
    disposable emulator and the synthetic fixture. The evidence gate also
    rejects files containing the literal API key (not a complete leak guarantee).
 
-The API workflow is manual only; push/PR and the regular Android CI do not
-call a paid model. It checks the secret before provisioning the emulator,
+The API workflow is opt-in: manual dispatch or an explicit change to .github/ai-e2e-request.json on main. Normal code pushes, PRs, and the regular Android CI do not call a paid model. A maintainer or authorized development assistant can request a run by changing the request identifier and selecting a suite and model in that file. It contains no credentials. Do not change it as part of routine commits. It checks the secret before provisioning the emulator,
 uses read-only repository permissions and does not retain checkout credentials.
 The secret is scoped to credential checks and the test step, not the build.
 The configuration sets cache off, one worker, no retries, a four-minute
