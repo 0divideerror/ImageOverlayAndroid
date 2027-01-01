@@ -284,6 +284,8 @@ def prepare_device():
     shell(f"appops set {PKG} SYSTEM_ALERT_WINDOW allow")
     shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
     shell(f"run-as {PKG} mkdir -p files shared_prefs")
+    # Keep the synthetic demo and legacy regression scenarios independent of live update metadata.
+    shell(f"""run-as {PKG} sh -c 'cat > shared_prefs/updates.xml'""", b'<map><boolean name="auto" value="false"/><boolean name="preview" value="false"/></map>')
     shell(f"""run-as {PKG} sh -c 'cat > shared_prefs/app_settings.xml'""", b'<map><string name="language">ja</string></map>')
     path = shell(f"run-as {PKG} pwd").decode().strip()
     prefs = (f'<?xml version="1.0" encoding="utf-8" standalone="yes" ?>'
