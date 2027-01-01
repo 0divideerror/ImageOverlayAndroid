@@ -29,6 +29,12 @@ class ChannelTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(self.run | change, self.jobs, "abc", "a/b")
 
+    def test_stable_requires_prepared_title_and_exact_dispatch(self):
+        run = self.run | dict(head_branch="main", event="workflow_dispatch", display_title="Prepared stable distribution")
+        self.assertEqual(validate(run, self.jobs, "abc", "a/b"), 4002)
+        with self.assertRaises(ValueError):
+            validate(run | dict(display_title="Android CI"), self.jobs, "abc", "a/b")
+
     def test_missing_jobs_and_prior_attempts_cannot_authorize_a_retry(self):
         for job in self.jobs:
             with self.assertRaises(ValueError):
@@ -64,10 +70,13 @@ class ChannelTests(unittest.TestCase):
                       "Bump ai from 7.0.186 to 8.0.0 in /e2e", "Bump lib from 0.9.0 to 0.10.0"]:
             self.assertFalse(safe_update(title))
 
-    def test_manual_retry_only_allows_develop_and_uses_same_audit_profile(self):
-        """Retry cannot sign stable, and both channels use the strict reviewed profile."""
+    def test_explicit_signing_requires_matching_branch_and_same_audit_profile(self):
+        """Explicit signing requires a nominated source branch and strict audit."""
         validate_retry("develop", True)
         validate_retry("main", False)
+        validate_retry("main", True, "main")
+        with self.assertRaises(ValueError):
+            validate_retry("develop", True, "main")
         with self.assertRaises(ValueError):
             validate_retry("main", True)
         for stage in ("unsigned", "signed"):

@@ -46,6 +46,8 @@ def validate(run, jobs, sha, repo):
             or run["path"] != ".github/workflows/android.yml"
             or run["head_repository"]["full_name"] != repo or run["conclusion"] != "success"):
         raise ValueError("Unexpected workflow, repository, branch or commit")
+    if branch == "main" and run.get("display_title") != "Prepared stable distribution":
+        raise ValueError("Stable distribution must be explicitly prepared")
     passed = {j["name"] for j in jobs if j["conclusion"] == "success"
               and j["run_attempt"] == run["run_attempt"]}
     missing = (required_jobs(FULL) | {"distribution-proof"}) - passed
@@ -85,10 +87,10 @@ def guard_history(history, tag, code):
                     raise ValueError("Publication overtaken by a newer version")
 
 
-def validate_retry(branch, retry):
-    """An operator retry can only sign a verified develop run, never a stable release."""
-    if retry and branch != "develop":
-        raise ValueError("Manual signing retry is preview-only")
+def validate_retry(branch, retry, expected_branch="develop"):
+    """Explicit signing must match the nominated, verified source channel."""
+    if retry and (expected_branch not in ("main", "develop") or branch != expected_branch):
+        raise ValueError("Explicit signing source channel mismatch")
 
 
 def verify():
@@ -98,7 +100,7 @@ def verify():
     path = f"actions/runs/{run_id}/attempts/{attempt}"
     run = api(path)
     branch = run["head_branch"]
-    validate_retry(branch, os.environ.get("PREVIEW_RETRY") == "true")
+    validate_retry(branch, os.environ.get("PREVIEW_RETRY") == "true", os.environ.get("EXPECTED_BRANCH", "develop"))
     if run["run_attempt"] != attempt or api(f"actions/runs/{run_id}")["run_attempt"] != attempt:
         raise ValueError("Signing requires the latest verified attempt")
     if branch not in ("main", "develop"):
