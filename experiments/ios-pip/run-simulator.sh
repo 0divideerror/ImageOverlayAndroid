@@ -21,7 +21,14 @@ trap 'xcrun simctl shutdown "$udid" || true' EXIT
 xcrun simctl boot "$udid" || true
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"
-xcrun simctl launch "$udid" "$bundle" --probe
+# Isolate event files and screenshots so a previous run cannot satisfy the next check.
+capture_mode() {
+local mode="$1" out="$2"
+shift 2
+mkdir -p "$out"
+container="$(xcrun simctl get_app_container "$udid" "$bundle" data)"
+rm -f "$container/Documents/pip-probe.json"
+xcrun simctl launch "$udid" "$bundle" --probe "$@"
 container="$(xcrun simctl get_app_container "$udid" "$bundle" data)"
 # Wait for actual playback and a PiP result, not merely a successful process launch.
 for _ in $(seq 1 45); do
@@ -36,13 +43,19 @@ xcrun simctl launch "$udid" com.apple.Preferences
 sleep 4
 xcrun simctl io "$udid" screenshot "$out/other-app.png"
 cp "$container/Documents/pip-probe.json" "$out/pip-probe.json"
-python3 - "$out/pip-probe.json" <<'PY'
+python3 - "$out/pip-probe.json" "$mode" <<'PY'
 import json,sys
 events=json.load(open(sys.argv[1]))
 print(json.dumps(events,ensure_ascii=False,indent=2))
+if "mode-" + sys.argv[2] not in events: raise SystemExit("Unexpected playback source")
 if "fixture-frame-ready" not in events: raise SystemExit("Fixture did not produce a display-ready frame")
 if "pip-did-start" in events:
     print("PiP start delegate received. Review other-app.png for visible cross-app evidence.")
 else:
     print("INCONCLUSIVE: Simulator did not confirm PiP start. Real-device validation is required.")
 PY
+xcrun simctl terminate "$udid" "$bundle" || true
+}
+
+capture_mode sample "$out/sample"
+capture_mode movie "$out/movie" --movie
