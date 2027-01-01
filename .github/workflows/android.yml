@@ -1,11 +1,21 @@
 name: Android CI
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.stable && 'Prepared stable distribution' || inputs.verify_only && 'Verify promotion' || 'Android CI' }}
 on:
   push:
-    branches: [main]
-    tags: ['v*']
+    branches: [main, develop]
+    tags: ['v*', 'preview-*']
   pull_request:
   workflow_dispatch:
-# Cancel superseded runs only for the same PR; never cancel a main or tagged publication run.
+    inputs:
+      verify_only:
+        description: Recheck a promotion without generating another preview
+        type: boolean
+        default: false
+      stable:
+        description: Publish the prepared stable version on main
+        type: boolean
+        default: false
+# Cancel superseded runs only for the same PR; never cancel a main or develop publication run.
 concurrency:
   group: android-ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -139,7 +149,14 @@ jobs:
           test -f "$SDK/platforms/android-35/android.jar"
           test -x "$SDK/build-tools/35.0.0/apksigner"
       - name: Run unit tests, coverage, lint and release build
-        run: gradle --no-daemon testDebugUnitTest jacocoDebugUnitTestReport lintDebug lintRelease assembleRelease
+        run: |
+          args=()
+          if [[ "$GITHUB_REF" == refs/heads/develop || ( "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch ) ]]; then
+            (( GITHUB_RUN_ATTEMPT < 100 ))
+            args+=("-PdistributionCode=$((GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))")
+            if [[ "$GITHUB_REF" == refs/heads/develop ]]; then args+=(-PdistributionPreview=true); fi
+          fi
+          gradle --no-daemon "${args[@]}" testDebugUnitTest jacocoDebugUnitTestReport lintDebug lintRelease assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: ImageOverlay-coverage
@@ -151,38 +168,13 @@ jobs:
           set -euo pipefail
           analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           python3 scripts/audit_apk.py --variant release --apk app/build/outputs/apk/release/app-release-unsigned.apk --apkanalyzer "$analyzer" --license LICENSE --report build/security/release-unsigned.json
-      - name: Verify release signing configuration
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          OVERLAY_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          OVERLAY_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          OVERLAY_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          for name in KEYSTORE_BASE64 OVERLAY_STORE_PASSWORD OVERLAY_KEY_ALIAS OVERLAY_KEY_PASSWORD; do
-            if [[ -z "${!name}" ]]; then echo "Missing signing secret: $name" >&2; exit 1; fi
-          done
-          umask 077
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/imageoverlay.jks"
-      - name: Build and verify release APK
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          OVERLAY_KEYSTORE: ${{ runner.temp }}/imageoverlay.jks
-          OVERLAY_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          OVERLAY_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          OVERLAY_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          gradle --no-daemon assembleRelease
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
-          python3 scripts/audit_apk.py --variant release --apk app/build/outputs/apk/release/app-release.apk --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" --license LICENSE --report build/security/release-signed.json
-          cp app/build/outputs/apk/release/app-release.apk ImageOverlay.apk
       - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/develop' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
         with:
-          name: ImageOverlay-release
-          path: ImageOverlay.apk
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -192,9 +184,6 @@ jobs:
             app/build/reports/lint-results-debug.*
             app/build/reports/lint-results-release.*
           if-no-files-found: warn
-      - name: Cleanup signing key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/imageoverlay.jks"
   ui-driver:
     needs: ci-plan
     if: needs.ci-plan.outputs.adb == 'true'
@@ -425,32 +414,14 @@ jobs:
           else
             check false "$AUDIT_RESULT"
           fi
-  publish:
-    needs: [metadata, build, adb-regression, ui-test, dependency-audit, app-sast]
-    if: startsWith(github.ref, 'refs/tags/v')
+  distribution-proof:
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/develop' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: leanprover/lean-action@v1
         with:
-          name: ImageOverlay-release
-      - name: Generate signed-release metadata
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          apk="ImageOverlay-${TAG#v}.apk"
-          mv ImageOverlay.apk "$apk"
-          python3 scripts/generate_release_notes.py --tag "$TAG" --apk "$apk" --out release-assets
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          gh release create "$TAG" "ImageOverlay-${TAG#v}.apk" release-assets/latest.json release-assets/release-notes.ja.md release-assets/release-notes.en.md --title "ImageOverlay $TAG" --notes-file release-assets/release-notes.md --verify-tag
+          lake-package-directory: formal

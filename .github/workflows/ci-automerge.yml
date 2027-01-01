@@ -5,9 +5,8 @@ on:
   workflow_run:
     workflows: [Android CI, Formal specification (Lean 4)]
     types: [completed]
-  pull_request_target:
-    types: [labeled, ready_for_review]
-    branches: [main]
+  schedule:
+    - cron: "13 * * * *"
   push:
     branches: [main]
     paths: ['.github/workflows/ci-automerge.yml', 'scripts/ci_automerge.py']
@@ -38,4 +37,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TRUSTED_POLICY_SHA: ${{ github.sha }}
-        run: python3 scripts/ci_automerge.py
+        run: |
+          if gh api "repos/$GH_REPO/branches?per_page=100" --jq '.[].name' | grep -qx develop; then
+            python3 scripts/ci_automerge.py
+          fi

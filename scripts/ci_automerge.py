@@ -27,7 +27,7 @@ def eligible(pr, repo):
     return (pr["state"] == "open" and not pr["draft"]
             and pr["user"]["login"] == repo.split("/")[0]
             and (pr["head"].get("repo") or {}).get("full_name") == repo
-            and pr["base"]["ref"] == "main"
+            and pr["base"]["ref"] == "develop"
             and LABEL in {label["name"] for label in pr["labels"]})
 
 
@@ -81,11 +81,11 @@ class GitHub:
         return json.loads(result.stdout) if result.stdout.strip() else None
 
     def base(self):
-        """Read the current main commit."""
-        return self.api("branches/main")["commit"]["sha"]
+        """Read the current develop commit."""
+        return self.api("branches/develop")["commit"]["sha"]
 
     def includes_base(self, head, base):
-        """Check that the tested head includes the exact current main commit."""
+        """Check that the tested head includes the exact current develop commit."""
         return self.api(f"compare/{base}...{head}")["status"] in {"ahead", "identical"}
 
     def run(self, workflow, pr, base):
@@ -161,6 +161,8 @@ class GitHub:
         result = self.api(f"pulls/{number}/merge", "PUT", {"sha": head, "merge_method": "squash"})
         if not result.get("merged"):
             raise RuntimeError(f"PR #{number}: GitHub rejected merge")
+        # Token-created merges suppress push events.
+        self.api("actions/workflows/android.yml/dispatches", "POST", {"ref": "develop"})
         print(f"PR #{number}: merged verified head {head}")
         return True
 
@@ -169,10 +171,10 @@ def main():
     """Reconcile every open, approved PR; fail rather than bypass errors."""
     github = GitHub(os.environ["GH_REPO"])
     policy_sha = os.environ.get("TRUSTED_POLICY_SHA")
-    if policy_sha and github.base() != policy_sha:
+    if policy_sha and github.api("branches/main")["commit"]["sha"] != policy_sha:
         print("Trusted policy checkout is no longer current; retry on next trigger")
         return
-    pulls = github.api("pulls?state=open&base=main&per_page=100")
+    pulls = github.api("pulls?state=open&base=develop&per_page=100")
     if len(pulls) >= 100:
         raise RuntimeError("PR list may be incomplete; no automatic merge")
     # A successful merge can unblock another candidate in the same execution.
@@ -184,7 +186,7 @@ def main():
                 if github.merge_if_ready(github.api(f"pulls/{candidate['number']}")):
                     changed = True
                     break
-        if not changed or (policy_sha and github.base() != policy_sha):
+        if not changed or (policy_sha and github.api("branches/main")["commit"]["sha"] != policy_sha):
             break
 
 

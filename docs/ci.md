@@ -20,11 +20,11 @@
 
 | ワークフロー | 条件 | 内容 |
 |---|---|---|
-| Android CI / ci-plan, metadata | 全PR、main push、vタグ、手動 | 変更分類、スクリプトテスト、リリースノート検証 |
-| Android CI / build | 変更分類で必要、main push、vタグ、手動 | JVMテスト、JaCoCo、Lint、APKビルド・署名・監査 |
+| Android CI / ci-plan, metadata | 全PR、main/develop push、配布タグ、手動 | 変更分類、スクリプトテスト、リリースノート検証 |
+| Android CI / build | 変更分類で必要、main/develop push、配布タグ、手動 | JVMテスト、JaCoCo、Lint、未署名APKビルド・監査 |
 | Android CI / ui-driver | ADB回帰が必要な場合 | preview APKのビルド・監査・署名検証とテスト専用APKのビルド |
 | Android CI / adb-regression | 変更分類で必要、同じrun内の4シャード終了後 | 4シャードの全成功を要求する集約ジョブ（録画なし） |
-| Android CI / dependency-audit, app-sast | 変更分類で必要、main push、vタグ、手動 | 必要な依存監査・ソース監査。定期依存監査は全実行 |
+| Android CI / dependency-audit, app-sast | 変更分類で必要、main/develop push、配布タグ、手動 | 必要な依存監査・ソース監査。定期依存監査は全実行 |
 | Android CI / ui-test | 常に実行 | 必須ゲート。分類・メタデータと全対象ジョブの成功を要求。対象外以外のskip・失敗・取消は不可 |
 | Manual locator E2E | 手動のみ | モデル非依存E2Eの全16ケースを独立して実行。失敗トレース・logcatを保持 |
 | Android E2E and demo | 手動、撮影ワークフロー・専用入力変更 | デモ録画・README更新。回帰スクリプト変更だけでは自動撮影しない |
@@ -33,7 +33,7 @@
 
 ### 変更分類
 
-PRは実際のテスト対象とbaseの差分を検査する。純文書・手動E2Eテスト/設定のみならAPKビルド、ADB、SAST、依存監査を省略し、npmロック変更にはnpm監査を要求する。形式モデル・規範仕様変更にはLeanを要求する。複数カテゴリは和集合。共有fixture、アプリ、Gradle、監査ポリシー、CIスクリプト、リリース準備、未知の変更、削除/rename、比較失敗・上限到達は全実行する。main push・タグ・手動のAndroid CIも全実行する。trusted mainのマージ処理は最新head/baseから再計算し、当該runの実際の必須ジョブ結果を確認する。PRが出力したskipだけを信用しない。
+PRは実際のテスト対象とbaseの差分を検査する。純文書・手動E2Eテスト/設定のみならAPKビルド、ADB、SAST、依存監査を省略し、npmロック変更にはnpm監査を要求する。形式モデル・規範仕様変更にはLeanを要求する。複数カテゴリは和集合。共有fixture、アプリ、Gradle、監査ポリシー、CIスクリプト、リリース準備、未知の変更、削除/rename、比較失敗・上限到達は全実行する。main/develop push・配布タグ・手動のAndroid CIも全実行する。trusted mainのマージ処理は最新head/baseから再計算し、当該runの実際の必須ジョブ結果を確認する。PRが出力したskipだけを信用しない。
 
 別runのAPK・成功結果の再利用やversion変更専用の分類は未実装。現在は必要なADB回帰に対して同一run内のAPKのみを使用する。タグ時は従来の署名済み配布APK監査を維持する。
 
@@ -89,7 +89,7 @@ python scripts/adb_shards.py --shard editor
 | saved-sets | saved-sets | about, missing-set |
 | collection | multi-image | saved-sets |
 
-ci-planの後、build（JVMテスト・Lint・リリース）、ui-driver（previewとテストAPK）、各シャードのエミュレータ準備を並列実行する。端末準備後に各シャードが同じrunの最新ui-driverジョブの成功を読み取り専用のActions APIで確認する。失敗・スキップ・待機上限超過時はインストールせずに失敗する。APKのダウンロードは同じrunに限定し、全シャードで同じ監査済みpreviewを使用する。ui-testはbuildとui-driverの両方の結果を確認する。各シャードは別Runner・別使い捨てAVDで同時実行し、同じAVD内の操作は直列にする。失敗したシャードが他のシャードをキャンセルしない。全ケースの割り当てが重複・欠損なしであることをホストテストで検証し、`adb-regression` はmatrix全体成功を要求、trusted mergeは個々の4シャードの成功も要求する。必須ゲート・タグ時の検証を維持する。
+ci-planの後、build（JVMテスト・Lint・リリース）、ui-driver（previewとテストAPK）、各シャードのエミュレータ準備を並列実行する。端末準備後に各シャードが同じrunの最新ui-driverジョブの成功を読み取り専用のActions APIで確認する。失敗・スキップ・待機上限超過時はインストールせずに失敗する。APKのダウンロードは同じrunに限定し、全シャードで同じ監査済みpreviewを使用する。ui-testはbuildとui-driverの両方の結果を確認する。各シャードは別Runner・別使い捨てAVDで同時実行し、同じAVD内の操作は直列にする。失敗したシャードが他のシャードをキャンセルしない。全ケースの割り当てが重複・欠損なしであることをホストテストで検証し、`adb-regression` はmatrix全体成功を要求、trusted mergeは個々の4シャードの成功も要求する。必須ゲート・配布時の検証を維持する。
 
 Run 53063799417 では collection が最後に完了したため、独立した missing-set を saved-sets に移した。単体で従来の追加 saved-sets 全体を再現する場合は `--case saved-sets --case missing-set` を指定する。
 
@@ -118,3 +118,5 @@ AVDのQuick Bootキャッシュは、正確なSDKパッケージ、CPU特徴、O
 `Saved set UI Automator pilot` は 手動実行専用。通常の必須回帰・配布条件には含めない。API 35の使い捨てAVDに同一ビルドのpreview APKとテストAPKを導入し、各回で編集済み画像を再生成する。AndroidX UI Automator 2.4.1（idle上限100ms）→従来のADB XML方式→ADB→AndroidXの順に、保存・解除・復元を行う。試験ビルドだけ -PuiPilot でcompileSdk 36を使い、targetSdkは変更しない。
 
 計測区間は起動から復元後の選択表示までで、AndroidXのinstrumentation起動・終了を含む。fixture生成と事後の永続状態確認は除外。両方式で保存セットと復元結果のURI・crop・ページ境界・ページ位置・重なり、元画像の存在、オーバーレイ停止を検証する。全試行の結果はresults.jsonとジョブサマリーを参照。各2回は初期比較用で、安定性の判断には継続計測が必要。既存の検索・更新・削除等はAndroidXに移行した必須テストで検証する。
+
+[配布処理](scheduled-release.md) はAndroid CIの未署名APKを検証する。配布時のLeanは distribution-proof でも必須。

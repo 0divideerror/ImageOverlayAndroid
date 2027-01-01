@@ -3,7 +3,7 @@ name: Android E2E and demo
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [develop]
     paths:
       - '.github/workflows/demo.yml'
       - 'scripts/publish_demo.py'
@@ -78,20 +78,22 @@ jobs:
         run: adb emu kill || true
   publish:
     needs: capture
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: develop
       - uses: actions/download-artifact@v4
         with:
           name: ImageOverlay-demo
           path: docs/demo/
       - name: Update README with recorded demo
         env:
+          GH_TOKEN: ${{ github.token }}
           RECORDED_COMMIT: ${{ github.sha }}
         run: |
           if [ "$(git rev-parse HEAD)" != "$RECORDED_COMMIT" ]; then
@@ -104,6 +106,7 @@ jobs:
           git add README.md README.en.md docs/usage.ja.md docs/usage.en.md docs/demo/
           if ! git diff --cached --quiet; then
             git commit -m "docs: publish recorded Android demo"
-            git push origin HEAD:main
+            git push origin HEAD:develop
+            gh workflow run android.yml --ref develop
           fi
 

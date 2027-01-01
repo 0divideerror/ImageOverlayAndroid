@@ -1,18 +1,22 @@
 version: 2
 updates:
   - package-ecosystem: gradle
+    target-branch: develop
     directory: /
     schedule:
       interval: daily
   - package-ecosystem: npm
+    target-branch: develop
     directory: /e2e
     schedule:
       interval: daily
   - package-ecosystem: pip
+    target-branch: develop
     directory: /
     schedule:
       interval: daily
   - package-ecosystem: github-actions
+    target-branch: develop
     directory: /
     schedule:
       interval: weekly
