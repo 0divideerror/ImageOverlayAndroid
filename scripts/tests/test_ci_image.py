@@ -32,6 +32,15 @@ class ImageStorageTests(unittest.TestCase):
                 self.assertTrue((target / "installed").exists())
             return result.stdout
 
+    def test_slow_dependency_cache_switches_to_sdkmanager(self):
+        for duration, expected in ((1, "false"), (9, "false"), (10, "true"), (19, "true")):
+            with self.subTest(duration=duration), tempfile.TemporaryDirectory() as temp:
+                output = Path(temp) / "env"
+                subprocess.run(["bash", "-c", 'source "$1"; GITHUB_ENV=$2 check_cache 100 "$3"',
+                                "test", str(SCRIPT), str(output), str(100 + duration)],
+                               capture_output=True, check=True)
+                self.assertEqual(output.read_text().strip(), "CI_SKIP_SDK_CACHE=" + expected)
+
     def test_low_memory_keeps_disk(self):
         self.assertNotIn("mount request", self.prepare(8))
 

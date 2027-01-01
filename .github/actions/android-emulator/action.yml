@@ -33,13 +33,13 @@ runs:
         fi
     # The SDK caches contain only public SDK packages, never the application's data.
     - name: Restore Android 35 system image
-      if: steps.sdk.outputs.image-installed != 'true'
+      if: env.CI_SKIP_SDK_CACHE != 'true' && steps.sdk.outputs.image-installed != 'true'
       uses: actions/cache@v4
       with:
         path: ${{ steps.sdk.outputs.image }}
         key: android-image-api35-${{ steps.sdk.outputs.cache-tag }}-x86_64-v1-${{ runner.os }}-${{ runner.arch }}
     - name: Restore Android emulator SDK
-      if: steps.sdk.outputs.emulator-installed != 'true'
+      if: env.CI_SKIP_SDK_CACHE != 'true' && steps.sdk.outputs.emulator-installed != 'true'
       uses: actions/cache@v4
       with:
         path: ${{ steps.sdk.outputs.emulator }}
@@ -51,6 +51,7 @@ runs:
     # Exact match only: incompatible packages, hardware, or paths must cold boot.
     - name: Restore clean AVD snapshot
       id: avd
+      if: env.CI_SKIP_SDK_CACHE != 'true'
       uses: actions/cache/restore@v4
       continue-on-error: true
       with:

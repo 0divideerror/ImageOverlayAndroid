@@ -271,11 +271,15 @@ jobs:
       ADB_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
+      - name: Start timing the small dependency cache
+        run: echo "PIP_CACHE_START=$(date +%s)" >> "$GITHUB_ENV"
       - name: Cache Python package downloads
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/ci-pip-cache
           key: ci-pip-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements.txt') }}
+      - name: Avoid large restores on slow cache connections
+        run: bash scripts/prepare_ci_image.sh check-cache
       - name: Prepare ADB test dependencies
         env:
           PIP_CACHE_DIR: ${{ runner.temp }}/ci-pip-cache
@@ -287,6 +291,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/demo-venv"
           "$RUNNER_TEMP/demo-venv/bin/pip" install -r requirements.txt
       - name: Check for a cached AOSP image
+        if: env.CI_SKIP_SDK_CACHE != 'true'
         id: image-cache
         uses: actions/cache/restore@v4
         continue-on-error: true
@@ -295,6 +300,7 @@ jobs:
           key: android-image-api35-default-x86_64-v1-${{ runner.os }}-${{ runner.arch }}
           lookup-only: true
       - name: Check for an existing emulator SDK cache
+        if: env.CI_SKIP_SDK_CACHE != 'true'
         id: sdk-cache
         uses: actions/cache/restore@v4
         continue-on-error: true
@@ -312,7 +318,7 @@ jobs:
         id: boot
         uses: ./.github/actions/android-emulator
         with:
-          seed-snapshot: ${{ github.ref == 'refs/heads/main' && (matrix.shard == 'editor' || matrix.shard == 'collection') && 'true' || 'false' }}
+          seed-snapshot: ${{ env.CI_SKIP_SDK_CACHE != 'true' && github.ref == 'refs/heads/main' && (matrix.shard == 'editor' || matrix.shard == 'collection') && 'true' || 'false' }}
       - name: Report image storage and device readiness
         run: |
           df -h "$ANDROID_HOME/system-images/android-35/$CI_IMAGE_TAG" "$ANDROID_HOME/emulator"

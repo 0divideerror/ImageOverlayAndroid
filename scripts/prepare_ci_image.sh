@@ -2,6 +2,16 @@
 # On disposable Linux runners keep the SDK path and snapshot keys unchanged.
 set -euo pipefail
 
+# The ~7 MiB Pillow cache precedes the two large downloads on the same runner.
+# Use sdkmanager if cache transport is already stalling. Keep all SDK checks.
+check_cache() {
+  local elapsed=$(( $2 - $1 ))
+  local skip=false
+  if (( elapsed >= 10 )); then skip=true; fi
+  echo "Dependency cache took ${elapsed}s; bypass large caches: $skip"
+  echo "CI_SKIP_SDK_CACHE=$skip" >> "${GITHUB_ENV:?}"
+}
+
 prepare_image() {
   local sdk=$1 free_kib=$2 target cap tag=${CI_IMAGE_TAG:-google_apis}
   case "$tag" in
@@ -36,6 +46,11 @@ prepare_image() {
   fi
 }
 
-if [[ "${BASH_SOURCE[0]}" == "$0" && "${CI_RUNNER_KIND:-}" == github-hosted ]]; then
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  if [[ "${1:-}" == check-cache ]]; then
+    check_cache "${PIP_CACHE_START:?}" "$(date +%s)"
+    exit 0
+  fi
+  [[ "${CI_RUNNER_KIND:-}" == github-hosted && "${CI_SKIP_SDK_CACHE:-}" != true ]] || exit 0
   prepare_image "${ANDROID_HOME:?}" "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)"
 fi
