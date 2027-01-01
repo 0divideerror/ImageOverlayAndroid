@@ -170,6 +170,7 @@ class MainActivity : Activity() {
                 setOnClickListener { if (state.uri == null) pick() }
                 onCropCommitted = { crop ->
                     state.crop = crop
+                    updateCropReset()
                     refreshOverlay()
                 }
                 onPagesCommitted = { layout ->
@@ -811,6 +812,12 @@ class MainActivity : Activity() {
                 .setView(scroll)
                 .setNegativeButton(R.string.close_dialog, null)
                 .create()
+        val files =
+            button(getString(R.string.add_files), false) {
+                dialog.dismiss()
+                pick(true, files = true)
+            }
+        files.isEnabled = collection.images.size < ImageCollection.MAX_IMAGES
         val rows =
             GalleryRows(
                 this,
@@ -823,10 +830,12 @@ class MainActivity : Activity() {
                 },
                 remove = { snapshot, index ->
                     val current = state.collection
-                    if (current != null && current.images == snapshot.images && removeSource(current, index)) {
-                        dialog.dismiss()
-                        if (state.uri != null) manageImages()
+                    val removed = current != null && current.images == snapshot.images && removeSource(current, index)
+                    if (removed) {
+                        files.isEnabled = true
+                        if (state.uri == null) dialog.dismiss()
                     }
+                    removed
                 },
                 move = { snapshot, from, to ->
                     val current = state.collection
@@ -836,12 +845,6 @@ class MainActivity : Activity() {
         rows.attach { active ->
             dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setText(if (active) R.string.done_sorting else R.string.close_dialog)
         }
-        val files =
-            button(getString(R.string.add_files), false) {
-                dialog.dismiss()
-                pick(true, files = true)
-            }
-        files.isEnabled = collection.images.size < ImageCollection.MAX_IMAGES
         body.addView(files, -1, dp(48))
         management = dialog
         galleryRows = rows
@@ -1162,9 +1165,14 @@ class MainActivity : Activity() {
         addImages.alpha = if (addImages.isEnabled) 1f else .4f
         clearImage.isEnabled = state.uri != null
         clearImage.alpha = if (clearImage.isEnabled) 1f else .45f
-        resetCrop.isEnabled = state.uri != null
-        resetCrop.alpha = if (resetCrop.isEnabled) 1f else .45f
+        updateCropReset()
         updateOverlayToggle()
+    }
+
+    /** Offer reset only when the active image has nonzero crop insets. */
+    private fun updateCropReset() {
+        resetCrop.isEnabled = state.uri != null && state.crop != Crop()
+        resetCrop.alpha = if (resetCrop.isEnabled) 1f else .30f
     }
 
     /** Adapt SeekBar callbacks into user-only value changes and a separate finalization callback. */

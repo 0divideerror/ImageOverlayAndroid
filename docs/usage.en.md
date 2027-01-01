@@ -16,7 +16,7 @@ Tap the empty preview or + to select up to 16 images. Tap either side or swipe h
 
 ## 2. Adjust the visible area
 
-Drag the corners or edges of the crop frame to exclude unwanted regions. Drag inside the frame to move it. Pinch or use − / + to zoom for finer adjustments. Use **Fit preview** to reset the preview zoom.
+Drag the corners or edges of the crop frame to exclude unwanted regions. Drag inside the frame to move it. Pinch or use − / + to zoom for finer adjustments. Use **Fit preview** to reset the preview zoom. Reset crop is enabled only when the current image has been cropped.
 
 <!-- crop:start -->
 **Cropping and visible region**
