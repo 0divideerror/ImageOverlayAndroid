@@ -267,6 +267,7 @@ jobs:
     timeout-minutes: 35
     env:
       ANDROID_SERIAL: emulator-5554
+      CI_IMAGE_TAG: default
       ADB_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
@@ -305,8 +306,8 @@ jobs:
           seed-snapshot: ${{ github.ref == 'refs/heads/main' && (matrix.shard == 'editor' || matrix.shard == 'collection') && 'true' || 'false' }}
       - name: Report image storage and device readiness
         run: |
-          df -h "$ANDROID_HOME/system-images/android-35/google_apis" "$ANDROID_HOME/emulator"
-          du -sh "$ANDROID_HOME/system-images/android-35/google_apis/x86_64" "$ANDROID_HOME/emulator"
+          df -h "$ANDROID_HOME/system-images/android-35/$CI_IMAGE_TAG" "$ANDROID_HOME/emulator"
+          du -sh "$ANDROID_HOME/system-images/android-35/$CI_IMAGE_TAG/x86_64" "$ANDROID_HOME/emulator"
       - name: Wait for this run's audited preview and driver
         timeout-minutes: 10
         env:

@@ -3,10 +3,14 @@
 set -euo pipefail
 
 prepare_image() {
-  local sdk=$1 free_kib=$2 target cap
+  local sdk=$1 free_kib=$2 target cap tag=${CI_IMAGE_TAG:-google_apis}
+  case "$tag" in
+    default|google_apis) ;;
+    *) echo "Unknown system image" >&2; return 2 ;;
+  esac
   echo "Available memory before SDK restore: $((free_kib / 1024)) MiB"
   if (( free_kib >= 13 * 1024 * 1024 )); then
-    target="$sdk/system-images/android-35/google_apis"
+    target="$sdk/system-images/android-35/$tag"
     cap=8G
   elif (( free_kib >= 6 * 1024 * 1024 )) && [[ "${SDK_CACHE_HIT:-}" == true ]]; then
     # Leave the large system image on disk on 8 GiB runners. Only mount for a

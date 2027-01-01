@@ -13,6 +13,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / "start_ci_emulator.sh"
 AVDMANAGER = """#!/usr/bin/env python3
 import os
 from pathlib import Path
+import sys
+Path(os.environ["RUNNER_TEMP"], "image-package").write_text(sys.argv[sys.argv.index("-k") + 1])
 avd = Path(os.environ["ANDROID_AVD_HOME"]) / "imageoverlay-ci.avd"
 avd.mkdir(parents=True, exist_ok=True)
 (avd / "config.ini").touch()
@@ -120,9 +122,21 @@ class EmulatorCacheTests(unittest.TestCase):
         """Return the actual recorded emulator launch modes."""
         return (self.root / "modes").read_text().splitlines()
 
+    def test_required_shards_create_the_standard_api_35_avd(self):
+        self.invoke("run", CI_IMAGE_TAG="default")
+        self.assertEqual((self.root / "image-package").read_text(), "system-images;android-35;default;x86_64")
+
+    def test_unknown_image_is_rejected_before_starting_the_emulator(self):
+        result = subprocess.run(["bash", str(SCRIPT), "run"],
+                                env=dict(self.env, CI_IMAGE_TAG="../invalid"), timeout=5)
+        self.assertEqual(result.returncode, 2)
+        self.assertFalse((self.root / "image-package").exists())
+
     def test_seed_stops_before_marking_snapshot_cacheable(self):
         """The seed publishes ready only after a clean snapshot has been written."""
-        self.invoke("seed")
+        self.invoke("seed", CI_IMAGE_TAG="")
+        self.assertEqual((self.root / "image-package").read_text(),
+                         "system-images;android-35;google_apis;x86_64")
         self.assertTrue(self.marker.is_file())
         self.assertIn("ready=true", self.output.read_text())
         self.assertFalse((self.root / "fake-emulator.pid").exists())
