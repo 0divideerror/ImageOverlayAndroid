@@ -12,6 +12,10 @@ prepare_image() {
   if (( free_kib >= 13 * 1024 * 1024 )); then
     target="$sdk/system-images/android-35/$tag"
     cap=8G
+  elif (( free_kib >= 6656 * 1024 )) && [[ "$tag" == default && "${IMAGE_CACHE_HIT:-}" == true ]]; then
+    # The API 35 AOSP image occupies 1.7 GiB. Leave at least 4 GiB to the VM.
+    target="$sdk/system-images/android-35/$tag"
+    cap=2560M
   elif (( free_kib >= 6 * 1024 * 1024 )) && [[ "${SDK_CACHE_HIT:-}" == true ]]; then
     # Leave the large system image on disk on 8 GiB runners. Only mount for a
     # known cache hit, since sdkmanager may need to rename its install directory.

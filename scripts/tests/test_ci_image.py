@@ -10,7 +10,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "prepare_ci_image.sh"
 class ImageStorageTests(unittest.TestCase):
     """Ensure cache restore can fall back to disk on constrained runners."""
 
-    def prepare(self, gib, existing=False, mount_status=0, cached=False):
+    def prepare(self, gib, existing=False, mount_status=0, cached=False, aosp=False):
         """Run only the selection logic with a mock privileged command."""
         with tempfile.TemporaryDirectory() as sdk:
             target = Path(sdk) / "system-images/android-35/google_apis"
@@ -22,8 +22,11 @@ class ImageStorageTests(unittest.TestCase):
                 sudo() { echo "mount request: $*"; return "$status"; }
                 status=$4
                 SDK_CACHE_HIT=$5
+                IMAGE_CACHE_HIT=$6
+                CI_IMAGE_TAG=google_apis
+                if [[ "$6" == true ]]; then CI_IMAGE_TAG=default; fi
                 prepare_image "$2" "$3"
-            """, "test", str(SCRIPT), sdk, str(gib * 1024 * 1024), str(mount_status), str(cached).lower()],
+            """, "test", str(SCRIPT), sdk, str(gib * 1024 * 1024), str(mount_status), str(cached).lower(), str(aosp).lower()],
                 check=True, capture_output=True, text=True)
             if existing:
                 self.assertTrue((target / "installed").exists())
@@ -38,6 +41,12 @@ class ImageStorageTests(unittest.TestCase):
         self.assertIn("/emulator", log)
         self.assertNotIn("system-images", log)
         self.assertNotIn("mount request", self.prepare(5, cached=True))
+
+    def test_cached_standard_image_takes_priority_over_emulator_on_standard_hosts(self):
+        log = self.prepare(7, cached=True, aosp=True)
+        self.assertIn("size=2560M", log)
+        self.assertIn("/system-images/android-35/default", log)
+        self.assertNotIn("mount request", self.prepare(6, aosp=True))
 
     def test_existing_sdk_directory_is_never_hidden(self):
         self.assertNotIn("mount request", self.prepare(16, existing=True))

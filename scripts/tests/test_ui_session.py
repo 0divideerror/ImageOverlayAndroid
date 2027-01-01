@@ -34,6 +34,15 @@ class SessionTests(unittest.TestCase):
             query.assert_called_once_with("find", attr="label", value="Load", timeout=1200,
                                           prefix=False, enabled=False, dialog=True)
 
+    def test_control_behind_home_button_scrolls_before_tapping(self):
+        xml = '<hierarchy><node class="android.widget.ScrollView" bounds="[0,48][1080,1920]"/></hierarchy>'
+        with mock.patch.object(ui, "request", side_effect=[{"bounds": [50, 1820, 1030, 1910]},
+                                                          {"xml": xml}, {"bounds": [50, 800, 1030, 900]}]), \
+             mock.patch.object(extra, "command", return_value="Physical size: 320x640\nOverride size: 1080x1920") as cmd:
+            extra.click("Touch through", scroll="down")
+            self.assertEqual(cmd.call_args_list[1].args[:2], ("input", "swipe"))
+            self.assertEqual(cmd.call_args_list[2].args, ("input", "tap", "540", "850"))
+
     def test_other_windows_cannot_satisfy_scroll_target(self):
         xml = '<hierarchy><node class="android.widget.ScrollView" bounds="[0,0][500,800]"/>' \
               '<node text="About" bounds="[1,2][3,4]"/></hierarchy>'

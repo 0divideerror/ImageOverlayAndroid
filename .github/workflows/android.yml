@@ -286,6 +286,14 @@ jobs:
           fi
           python3 -m venv "$RUNNER_TEMP/demo-venv"
           "$RUNNER_TEMP/demo-venv/bin/pip" install -r requirements.txt
+      - name: Check for a cached AOSP image
+        id: image-cache
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-35/default/x86_64
+          key: android-image-api35-default-x86_64-v1-${{ runner.os }}-${{ runner.arch }}
+          lookup-only: true
       - name: Check for an existing emulator SDK cache
         id: sdk-cache
         uses: actions/cache/restore@v4
@@ -296,6 +304,7 @@ jobs:
           lookup-only: true
       - name: Prepare system image storage
         env:
+          IMAGE_CACHE_HIT: ${{ steps.image-cache.outputs.cache-hit }}
           SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
           CI_RUNNER_KIND: ${{ runner.environment }}
         run: bash scripts/prepare_ci_image.sh

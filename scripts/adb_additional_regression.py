@@ -125,7 +125,7 @@ def visible_labels(root):
             and (node.get("text") or node.get("content-desc"))][:60]
 
 
-def find(label, *, prefix=False, enabled=None, scroll=None, package=None, dialog=False, focused=False):
+def find(label, *, prefix=False, enabled=None, scroll=None, package=None, dialog=False, focused=False, tap_limit=None):
     """Poll a fresh UI tree and scroll within the real viewport only when necessary."""
     root = None
     previous_labels = None
@@ -141,7 +141,7 @@ def find(label, *, prefix=False, enabled=None, scroll=None, package=None, dialog
             coords = measured("hierarchy", lambda: ui_session.find(
                 "label", label, timeout=400 if scroll else 1200, prefix=prefix,
                 enabled=enabled, package=package, dialog=dialog))
-            if coords:
+            if coords and (tap_limit is None or (coords[1]+coords[3])//2 < tap_limit):
                 return coords
             if not scroll:
                 continue
@@ -167,7 +167,7 @@ def find(label, *, prefix=False, enabled=None, scroll=None, package=None, dialog
                 if package and package not in node.get("package", ""):
                     continue
                 coords = rectangle(node)
-                if coords:
+                if coords and (tap_limit is None or (coords[1]+coords[3])//2 < tap_limit):
                     matches.append((node.get("clickable") == "true", coords))
             if matches:
                 return max(matches, key=lambda match: match[0])[1]
@@ -185,7 +185,16 @@ def find(label, *, prefix=False, enabled=None, scroll=None, package=None, dialog
                          f"visible labels={visible_labels(root)!r}")
 
 def click(label, *, prefix=False, scroll=None, dialog=False):
-    l, t, r, b = find(label, prefix=prefix, enabled=True, scroll=scroll, dialog=dialog)
+    """Scroll partially obscured controls clear of the three-button navigation bar."""
+    limit = None
+    if scroll == "down":
+        # AOSP can clamp the requested display override. Use the actual last
+        # (override or physical) height and reserve 48dp at the suite's 320dpi.
+        sizes = re.findall(r"size:\s*\d+x(\d+)", command("wm", "size"))
+        if not sizes:
+            raise AssertionError("Cannot determine the navigation bar boundary")
+        limit = int(sizes[-1]) - 96
+    l, t, r, b = find(label, prefix=prefix, enabled=True, scroll=scroll, dialog=dialog, tap_limit=limit)
     command("input", "tap", str((l+r)//2), str((t+b)//2))
 
 
