@@ -116,14 +116,10 @@
     <string name="manage_images">画像の管理</string>
     <string name="previous_image">前の画像</string>
     <string name="next_image">次の画像</string>
-    <string name="preview_image_number">編集中の画像 %1$d / %2$d</string>
+    <string name="preview_image_number">%1$d / %2$d</string>
     <string name="add_images">画像を追加</string>
     <string name="collection_limit">選択できる画像は最大16枚です。</string>
     <string name="loading_collection">画像を確認しています…</string>
-    <string name="individual_pages">画像ごとにページ送り</string>
-    <string name="joined_display">縦に連結して表示</string>
-    <string name="collection_mode">複数画像の表示方法</string>
-    <string name="joined_page_count">連結後のページ数：%1$d</string>
     <string name="collection_item">画像 %1$d：%2$s</string>
     <string name="move_image_up">画像 %1$dを上へ</string>
     <string name="move_image_down">画像 %1$dを下へ</string>
@@ -131,9 +127,10 @@
     <string name="remove_image_number">画像 %1$dを除外</string>
     <string name="close_dialog">閉じる</string>
     <string name="collection_saved_count">画像 %1$d枚</string>
-    <string name="clear_all_images">全解除</string>
     <string name="sort_images">並び替え</string>
     <string name="drag_image">画像 %1$dをドラッグ</string>
     <string name="image_thumbnail">画像 %1$dのサムネイル</string>
     <string name="add_files">ファイルから追加</string>
+    <string name="sort_hint">画像を長押しして並び替え</string>
+    <string name="done_sorting">完了</string>
 </resources>

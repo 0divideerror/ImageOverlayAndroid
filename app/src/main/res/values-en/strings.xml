@@ -115,14 +115,10 @@
     <string name="manage_images">Manage images</string>
     <string name="previous_image">Previous image</string>
     <string name="next_image">Next image</string>
-    <string name="preview_image_number">Editing image %1$d / %2$d</string>
+    <string name="preview_image_number">%1$d / %2$d</string>
     <string name="add_images">Add images</string>
     <string name="collection_limit">Select up to 16 images.</string>
     <string name="loading_collection">Checking images…</string>
-    <string name="individual_pages">Pages by image</string>
-    <string name="joined_display">Stack vertically</string>
-    <string name="collection_mode">Multiple image display mode</string>
-    <string name="joined_page_count">Joined pages: %1$d</string>
     <string name="collection_item">Image %1$d: %2$s</string>
     <string name="move_image_up">Move image %1$d up</string>
     <string name="move_image_down">Move image %1$d down</string>
@@ -130,9 +126,10 @@
     <string name="remove_image_number">Remove image %1$d</string>
     <string name="close_dialog">Close</string>
     <string name="collection_saved_count">%1$d images</string>
-    <string name="clear_all_images">Clear all</string>
     <string name="sort_images">Reorder</string>
     <string name="drag_image">Drag image %1$d</string>
     <string name="image_thumbnail">Thumbnail for image %1$d</string>
     <string name="add_files">Add from files</string>
+    <string name="sort_hint">Touch and hold an image to reorder</string>
+    <string name="done_sorting">Done</string>
 </resources>

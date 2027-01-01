@@ -16,6 +16,14 @@ import kotlin.math.min
 class CropPreview(
     context: Context,
 ) : View(context) {
+    var navigationEnabled = false
+    var onNavigate: (Int) -> Unit = {}
+    var onRemove: () -> Unit = {}
+    private var tapCandidate = false
+    private val touchSlop =
+        android.view.ViewConfiguration
+            .get(context)
+            .scaledTouchSlop
     var onCropCommitted: (Crop) -> Unit = {}
     var onPagesCommitted: (PageLayout) -> Unit = {}
     var onViewportChanged: (PreviewRegion?) -> Unit = {}
@@ -352,6 +360,7 @@ class CropPreview(
                 panSingle = handle == null && activeCut < 0 && transform.zoom > 1f
                 startCrop = crop
                 startPages = pages
+                tapCandidate = true
                 startX = event.x
                 startY = event.y
                 lastX = event.x
@@ -383,6 +392,12 @@ class CropPreview(
             }
 
             MotionEvent.ACTION_MOVE -> {
+                if (hypot(event.x - startX, event.y - startY) > touchSlop) tapCandidate = false
+                if (navigationEnabled && !multiGesture && abs(event.x - startX) > touchSlop &&
+                    abs(event.x - startX) > abs(event.y - startY) * 1.5f
+                ) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
                 if (multiGesture) {
                     if (pinching && event.pointerCount == 2) {
                         val x = (event.getX(0) + event.getX(1)) / 2
@@ -414,7 +429,27 @@ class CropPreview(
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (multiGesture || panSingle) {
+                val dx = event.x - startX
+                val dy = event.y - startY
+                val released = !multiGesture && event.actionMasked == MotionEvent.ACTION_UP
+                val tap = released && tapCandidate && hypot(dx, dy) <= touchSlop
+                val remove = tap && startX >= width - dp(48) && startY <= dp(48)
+                val delta =
+                    if (released && navigationEnabled && !remove) {
+                        previewStep(
+                            startX / width,
+                            dx / resources.displayMetrics.density,
+                            dy / resources.displayMetrics.density,
+                            tap,
+                            transform.zoom <= 1f && activeCut < 0 && (handle == null || (handle == CropHandle.MOVE && startCrop == Crop())),
+                        )
+                    } else {
+                        0
+                    }
+                if (remove || delta != 0) {
+                    crop = startCrop
+                    pages = startPages
+                } else if (multiGesture || panSingle) {
                     requestVisibleTile()
                 } else if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
                     crop = startCrop
@@ -430,6 +465,11 @@ class CropPreview(
                 panSingle = false
                 parent?.requestDisallowInterceptTouchEvent(false)
                 invalidate()
+                if (remove) {
+                    onRemove()
+                } else if (delta != 0) {
+                    onNavigate(delta)
+                }
                 return true
             }
 

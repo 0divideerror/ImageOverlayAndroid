@@ -11,6 +11,18 @@ class ImageCollectionTest {
     private val b = "content://image/b"
     private val c = "content://image/c"
 
+    /** Edge taps and horizontal swipes turn one image without stealing edits, pans or vertical scrolling. */
+    @Test fun `preview taps and swipes respect direction thresholds and editor ownership`() {
+        assertEquals(-1, previewStep(.25f, 0f, 0f, true, false))
+        assertEquals(1, previewStep(.75f, 0f, 0f, true, true))
+        assertEquals(0, previewStep(.5f, 0f, 0f, true, true))
+        assertEquals(1, previewStep(.5f, -48f, 8f, false, true))
+        assertEquals(-1, previewStep(.1f, 60f, 8f, false, true))
+        assertEquals(0, previewStep(.8f, 47f, 0f, false, true))
+        assertEquals(0, previewStep(.8f, 60f, 40f, false, true))
+        assertEquals(0, previewStep(.8f, -100f, 0f, false, false))
+    }
+
     /** Final slot uses a single picker and full collections cannot grow. */
     @Test fun `picker reserves the last slot and ignores duplicates at capacity`() {
         assertEquals(16, pickerCapacity(0))
