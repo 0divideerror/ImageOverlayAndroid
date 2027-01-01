@@ -51,25 +51,27 @@ dependencies {
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.4.1")
 }
 
-
 // Report the entire application (including currently uncovered Android UI code).
 jacoco { toolVersion = "0.8.12" }
 tasks.register<JacocoReport>("jacocoDebugUnitTestReport") {
     dependsOn("testDebugUnitTest")
-    classDirectories.setFrom(fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/debug")) {
-        exclude("**/R.class", "**/R\$*.class", "**/BuildConfig.class")
-    })
+    classDirectories.setFrom(
+        fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/debug")) {
+            exclude("**/R.class", "**/R\$*.class", "**/BuildConfig.class")
+        },
+    )
     sourceDirectories.setFrom(files("src/main/java"))
-    executionData.setFrom(fileTree(layout.buildDirectory) {
-        include("jacoco/testDebugUnitTest.exec", "outputs/unit_test_code_coverage/debugUnitTest/*.exec")
-    })
+    executionData.setFrom(
+        fileTree(layout.buildDirectory) {
+            include("jacoco/testDebugUnitTest.exec", "outputs/unit_test_code_coverage/debugUnitTest/*.exec")
+        },
+    )
     reports {
         xml.required.set(true)
         html.required.set(true)
         csv.required.set(true)
     }
 }
-
 
 // Ensure the APK always includes exactly the authoritative repository license.
 val verifyBundledLicense by tasks.registering {

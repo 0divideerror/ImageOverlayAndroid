@@ -29,11 +29,12 @@ class AboutActivity : Activity() {
     /** Build a read-only, scrollable information screen with a fixed back button. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bg)
-            setPadding(dp(18), dp(16), dp(18), dp(12))
-        }
+        val root =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(bg)
+                setPadding(dp(18), dp(16), dp(18), dp(12))
+            }
         if (Build.VERSION.SDK_INT >= 30) {
             root.setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -41,31 +42,44 @@ class AboutActivity : Activity() {
                 insets
             }
         }
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        header.addView(ImageButton(this).apply {
-            setImageResource(R.drawable.ic_back)
-            setColorFilter(green)
-            background = GradientDrawable().apply {
-                setColor(0xFFE4EBE4.toInt())
-                cornerRadius = dp(12).toFloat()
+        val header =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
             }
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            contentDescription = getString(R.string.back)
-            tooltipText = contentDescription
-            setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        header.addView(label(getString(R.string.about_title), 24, true),
-            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) })
+        header.addView(
+            ImageButton(this).apply {
+                setImageResource(R.drawable.ic_back)
+                setColorFilter(green)
+                background =
+                    GradientDrawable().apply {
+                        setColor(0xFFE4EBE4.toInt())
+                        cornerRadius = dp(12).toFloat()
+                    }
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                contentDescription = getString(R.string.back)
+                tooltipText = contentDescription
+                setOnClickListener { finish() }
+            },
+            LinearLayout.LayoutParams(dp(48), dp(48)),
+        )
+        header.addView(
+            label(getString(R.string.about_title), 24, true),
+            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) },
+        )
         root.addView(header)
 
-        val scroll = ScrollView(this).apply { id = R.id.about_scroll; isFillViewport = true }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(12), 0, dp(18))
-        }
+        val scroll =
+            ScrollView(this).apply {
+                id = R.id.about_scroll
+                isFillViewport = true
+            }
+        val content =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(12), 0, dp(18))
+            }
+
         @Suppress("DEPRECATION")
         val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
         content.addView(label(getString(R.string.about_version, version), 14))
@@ -80,25 +94,43 @@ class AboutActivity : Activity() {
     }
 
     /** Read the authoritative English terms from the APK and always close the asset stream. */
-    private fun readBundledLicense(): String = try {
-        assets.open("LICENSE").bufferedReader(Charsets.UTF_8).use { it.readText() }
-    } catch (_: IOException) {
-        getString(R.string.about_license_unavailable)
-    }
+    private fun readBundledLicense(): String =
+        try {
+            assets.open("LICENSE").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (_: IOException) {
+            getString(R.string.about_license_unavailable)
+        }
 
     /** Add a separated heading and localized paragraph, optionally allowing text selection. */
-    private fun addSection(parent: LinearLayout, title: Int, body: String, selectable: Boolean = false) {
-        parent.addView(View(this).apply { setBackgroundColor(0xFFD6DFD8.toInt()) },
-            LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(20); bottomMargin = dp(14) })
+    private fun addSection(
+        parent: LinearLayout,
+        title: Int,
+        body: String,
+        selectable: Boolean = false,
+    ) {
+        parent.addView(
+            View(this).apply { setBackgroundColor(0xFFD6DFD8.toInt()) },
+            LinearLayout.LayoutParams(-1, dp(1)).apply {
+                topMargin = dp(20)
+                bottomMargin = dp(14)
+            },
+        )
         parent.addView(label(getString(title), 19, true))
-        parent.addView(label(body, 15).apply {
-            setTextIsSelectable(selectable)
-            setLineSpacing(dp(3).toFloat(), 1f)
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        parent.addView(
+            label(body, 15).apply {
+                setTextIsSelectable(selectable)
+                setLineSpacing(dp(3).toFloat(), 1f)
+            },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) },
+        )
     }
 
     /** Create a text view in the editor's palette with scalable text sizes. */
-    private fun label(value: String, size: Int, bold: Boolean = false) = TextView(this).apply {
+    private fun label(
+        value: String,
+        size: Int,
+        bold: Boolean = false,
+    ) = TextView(this).apply {
         text = value
         textSize = size.toFloat()
         setTextColor(ink)

@@ -40,7 +40,7 @@ class SavedSetPilot {
 
                 // The AndroidX shell helper opens a TCP socket. The preview has no INTERNET permission.
                 instrumentation.startActivitySync(
-                    Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
                 match { text?.toString() == "Image selected" }
                 match { isEnabled && text?.toString() == "My sets" }.click()
