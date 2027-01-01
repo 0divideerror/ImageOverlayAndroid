@@ -1,5 +1,6 @@
 package io.github.zerodivideerror.imageoverlay
 
+import android.content.Intent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -14,7 +15,9 @@ class SavedSetPilot {
     /** Save a named edit, clear it, and restore it. The host separately verifies disk state. */
     @Test
     fun savedSetRestoresClearedEdit() {
-        val pkg = InstrumentationRegistry.getInstrumentation().targetContext.packageName
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val pkg = context.packageName
         check(pkg == "io.github.zerodivideerror.imageoverlay.preview")
         val config = Configurator.getInstance()
         val previous = config.getWaitForIdleTimeout()
@@ -35,12 +38,15 @@ class SavedSetPilot {
                     }.click()
                 }
 
-                startApp(pkg)
+                // The AndroidX shell helper opens a TCP socket. The preview has no INTERNET permission.
+                instrumentation.startActivitySync(
+                    Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
                 match { text?.toString() == "Image selected" }
                 match { isEnabled && text?.toString() == "My sets" }.click()
                 match { isEnabled && text?.toString() == "Save current set" }.click()
                 match { isFocused && className?.toString() == "android.widget.EditText" }
-                type("pilot")
+                instrumentation.sendStringSync("pilot")
                 match { isFocused && text?.toString() == "pilot" }
                 confirm("Save")
                 match { contentDescription?.toString()?.startsWith("Preview pilot.") == true }
