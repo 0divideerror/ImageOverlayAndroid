@@ -209,3 +209,28 @@ internal fun unusedCollectionGrants(
 
 /** Maximum additional sources for both system pickers. One free slot means single selection. */
 internal fun pickerCapacity(selected: Int): Int = ImageCollection.MAX_IMAGES - selected.coerceIn(0, ImageCollection.MAX_IMAGES)
+
+/** Cross the halfway point with a small dead band so a stationary grip cannot oscillate between slots. */
+internal fun dragSlot(
+    position: Float,
+    current: Int,
+    last: Int,
+): Int {
+    var slot = current
+    while (slot < last && position > slot + .56f) slot++
+    while (slot > 0 && position < slot - .56f) slot--
+    return slot
+}
+
+/** Predict each row's visual position without mutating the collection before release. */
+internal fun displacedSlot(
+    index: Int,
+    from: Int,
+    to: Int,
+): Int =
+    when {
+        index == from -> to
+        from < index && index <= to -> index - 1
+        to <= index && index < from -> index + 1
+        else -> index
+    }

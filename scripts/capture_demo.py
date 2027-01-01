@@ -790,10 +790,20 @@ def multi_image_case():
     l,t,r,b=bounds("content-desc","画像 1のサムネイル")
     swipe((l+r)/2,(t+b)/2,(l+r)/2,(t+b)/2)
     bounds("text","並び替え")
-    l,t,r,b = bounds("content-desc","画像 2をドラッグ")
-    x,y,u,v = bounds("content-desc","画像 1をドラッグ")
-    swipe((l+r)/2,(t+b)/2,(x+u)/2,(y+v)/2)
-    wait_prefs("collection reorder",lambda p: p.get("collection","").split(";")[1]==rows[1])
+    # Move the same thumbnail up, down and up again without closing management.
+    for source,dest,first_row in ((2,1,rows[1]),(1,2,rows[0]),(2,1,rows[1])):
+        l,t,r,b = bounds("content-desc",f"画像 {source}をドラッグ")
+        x,y,u,v = bounds("content-desc",f"画像 {dest}をドラッグ")
+        swipe((l+r)/2,(t+b)/2,(x+u)/2,(y+v)/2)
+        wait_prefs("collection reorder",lambda p: p["collection"].split(";")[1]==first_row and p["uri"]==uris[0])
+        deadline=time.monotonic()+5
+        while True:
+            _,top,_,bottom=bounds("content-desc",f"画像 {dest}をドラッグ")
+            if abs(top+bottom-y-v)<=2:
+                break
+            assert time.monotonic()<deadline, "dragged handle did not land in its new slot"
+            time.sleep(.05)
+        bounds("text",f"画像 {dest}：multi-b.png")
     # Edited source stays the same after reordering, but page order changes.
     press("完了")
     bounds("text","2 / 2")
