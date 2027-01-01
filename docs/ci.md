@@ -20,11 +20,11 @@
 
 | ワークフロー | 条件 | 内容 |
 |---|---|---|
-| Android CI / ci-plan, metadata | 全PR、main/develop push、手動 | 変更分類、スクリプトテスト、リリースノート検証 |
-| Android CI / build | 変更分類で必要、main/develop push、手動 | JVMテスト、JaCoCo、Lint、未署名APKビルド・監査 |
+| Android CI / ci-plan, metadata | 全PR、main/develop push、配布タグ、手動 | 変更分類、スクリプトテスト、リリースノート検証 |
+| Android CI / build | 変更分類で必要、main/develop push、配布タグ、手動 | JVMテスト、JaCoCo、Lint、未署名APKビルド・監査 |
 | Android CI / ui-driver | ADB回帰が必要な場合 | preview APKのビルド・監査・署名検証とテスト専用APKのビルド |
 | Android CI / adb-regression | 変更分類で必要、同じrun内の4シャード終了後 | 4シャードの全成功を要求する集約ジョブ（録画なし） |
-| Android CI / dependency-audit, app-sast | 変更分類で必要、main/develop push、手動 | 必要な依存監査・ソース監査。定期依存監査は全実行 |
+| Android CI / dependency-audit, app-sast | 変更分類で必要、main/develop push、配布タグ、手動 | 必要な依存監査・ソース監査。定期依存監査は全実行 |
 | Android CI / ui-test | 常に実行 | 必須ゲート。分類・メタデータと全対象ジョブの成功を要求。対象外以外のskip・失敗・取消は不可 |
 | Manual locator E2E | 手動のみ | モデル非依存E2Eの全16ケースを独立して実行。失敗トレース・logcatを保持 |
 | Android E2E and demo | 手動、撮影ワークフロー・専用入力変更 | デモ録画・README更新。回帰スクリプト変更だけでは自動撮影しない |
@@ -33,7 +33,7 @@
 
 ### 変更分類
 
-PRは実際のテスト対象とbaseの差分を検査する。純文書・手動E2Eテスト/設定のみならAPKビルド、ADB、SAST、依存監査を省略し、npmロック変更にはnpm監査を要求する。形式モデル・規範仕様変更にはLeanを要求する。複数カテゴリは和集合。共有fixture、アプリ、Gradle、監査ポリシー、CIスクリプト、リリース準備、未知の変更、削除/rename、比較失敗・上限到達は全実行する。main/develop push・手動のAndroid CIも全実行する。trusted mainのマージ処理は最新head/baseから再計算し、当該runの実際の必須ジョブ結果を確認する。PRが出力したskipだけを信用しない。
+PRは実際のテスト対象とbaseの差分を検査する。純文書・手動E2Eテスト/設定のみならAPKビルド、ADB、SAST、依存監査を省略し、npmロック変更にはnpm監査を要求する。形式モデル・規範仕様変更にはLeanを要求する。複数カテゴリは和集合。共有fixture、アプリ、Gradle、監査ポリシー、CIスクリプト、リリース準備、未知の変更、削除/rename、比較失敗・上限到達は全実行する。main/develop push・配布タグ・手動のAndroid CIも全実行する。trusted mainのマージ処理は最新head/baseから再計算し、当該runの実際の必須ジョブ結果を確認する。PRが出力したskipだけを信用しない。
 
 別runのAPK・成功結果の再利用やversion変更専用の分類は未実装。現在は必要なADB回帰に対して同一run内のAPKのみを使用する。タグ時は従来の署名済み配布APK監査を維持する。
 

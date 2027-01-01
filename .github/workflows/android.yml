@@ -1,11 +1,16 @@
 name: Android CI
-run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.stable && 'Prepared stable distribution' || github.event.pull_request.title || github.ref_name }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.stable && 'Prepared stable distribution' || inputs.verify_only && 'Verify promotion' || 'Android CI' }}
 on:
   push:
     branches: [main, develop]
+    tags: ['v*', 'preview-*']
   pull_request:
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: Recheck a promotion without generating another preview
+        type: boolean
+        default: false
       stable:
         description: Publish the prepared stable version on main
         type: boolean
@@ -410,7 +415,7 @@ jobs:
             check false "$AUDIT_RESULT"
           fi
   distribution-proof:
-    if: github.ref == 'refs/heads/develop' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/develop' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

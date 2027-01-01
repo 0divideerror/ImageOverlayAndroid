@@ -147,5 +147,5 @@ jobs:
           done < "$RUNNER_TEMP/tags"
           if [[ "$found" != true ]]; then echo "No verified preview at develop HEAD"; exit 0; fi
           gh pr create --head develop --base main --title "Promote verified develop to stable" --body "Preview tested at $sha. Recheck the current head and mandatory CI before merging."
-          gh workflow run android.yml --ref develop
+          gh workflow run android.yml --ref develop -f verify_only=true
           gh workflow run formal.yml --ref develop
