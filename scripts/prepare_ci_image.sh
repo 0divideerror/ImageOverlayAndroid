@@ -1,19 +1,28 @@
 #!/usr/bin/env bash
-# Use memory only for the system image on disposable, high-memory hosted runners.
-# Keep the absolute SDK path so existing SDK and Quick Boot keys stay valid.
+# On disposable Linux runners keep the SDK path and snapshot keys unchanged.
 set -euo pipefail
 
 prepare_image() {
-  local sdk=$1 free_kib=$2
-  local target="$sdk/system-images/android-35/google_apis"
-  # Reserve at least 5 GiB beyond the image cap for the guest and host processes.
+  local sdk=$1 free_kib=$2 target cap
   echo "Available memory before SDK restore: $((free_kib / 1024)) MiB"
-  if (( free_kib < 13 * 1024 * 1024 )) || [[ -e "$target" || -L "$target" ]]; then
-    echo "Using disk or existing SDK image"
+  if (( free_kib >= 13 * 1024 * 1024 )); then
+    target="$sdk/system-images/android-35/google_apis"
+    cap=8G
+  elif (( free_kib >= 6 * 1024 * 1024 )) && [[ "${SDK_CACHE_HIT:-}" == true ]]; then
+    # Leave the large system image on disk on 8 GiB runners. Only mount for a
+    # known cache hit, since sdkmanager may need to rename its install directory.
+    target="$sdk/emulator"
+    cap=2G
+  else
+    echo "Using disk for SDK restore"
     return
   fi
-  if mkdir -p "$target" && sudo -n mount -t tmpfs -o "size=8G,nodev,nosuid,uid=$(id -u),gid=$(id -g),mode=0755" tmpfs "$target"; then
-    echo "Using tmpfs for the API 35 image (8 GiB maximum)"
+  if [[ -e "$target" || -L "$target" ]]; then
+    echo "Keeping existing SDK directory"
+    return
+  fi
+  if mkdir -p "$target" && sudo -n mount -t tmpfs -o "size=$cap,nodev,nosuid,uid=$(id -u),gid=$(id -g),mode=0755" tmpfs "$target"; then
+    echo "Using tmpfs for $target (limit $cap)"
   else
     echo "Using disk: temporary memory filesystem unavailable"
   fi

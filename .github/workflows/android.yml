@@ -285,8 +285,17 @@ jobs:
           fi
           python3 -m venv "$RUNNER_TEMP/demo-venv"
           "$RUNNER_TEMP/demo-venv/bin/pip" install -r requirements.txt
+      - name: Check for an existing emulator SDK cache
+        id: sdk-cache
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: /usr/local/lib/android/sdk/emulator
+          key: android-emulator-sdk-v1-${{ runner.os }}-${{ runner.arch }}
+          lookup-only: true
       - name: Prepare system image storage
         env:
+          SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
           CI_RUNNER_KIND: ${{ runner.environment }}
         run: bash scripts/prepare_ci_image.sh
       - name: Boot clean emulator
@@ -296,8 +305,8 @@ jobs:
           seed-snapshot: ${{ github.ref == 'refs/heads/main' && (matrix.shard == 'editor' || matrix.shard == 'collection') && 'true' || 'false' }}
       - name: Report image storage and device readiness
         run: |
-          df -h "$ANDROID_HOME/system-images/android-35/google_apis"
-          du -sh "$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
+          df -h "$ANDROID_HOME/system-images/android-35/google_apis" "$ANDROID_HOME/emulator"
+          du -sh "$ANDROID_HOME/system-images/android-35/google_apis/x86_64" "$ANDROID_HOME/emulator"
       - name: Wait for this run's audited preview and driver
         timeout-minutes: 10
         env:

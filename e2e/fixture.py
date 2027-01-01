@@ -103,10 +103,22 @@ def xml_values(values):
 
 def read_preferences(name):
     """Read private debug preferences after a UI action; never edit a running app's state."""
-    try:
-        root = ET.fromstring(adb("shell", "run-as", PKG, "cat", f"shared_prefs/{name}.xml"))
-    except subprocess.CalledProcessError:
-        return {}
+    if name not in ("app_settings", "overlay"):
+        raise ValueError("Unknown preference file")
+    # A concurrent SharedPreferences.apply() can expose a partial XML file.
+    # Never interpret a partial document as an empty selection.
+    for attempt in range(6):
+        try:
+            root = ET.fromstring(adb("shell", "run-as", PKG, "cat", f"shared_prefs/{name}.xml"))
+            break
+        except (ET.ParseError, subprocess.CalledProcessError) as error:
+            if attempt == 5:
+                if isinstance(error, subprocess.CalledProcessError) and adb(
+                        "shell", "run-as", PKG, "sh", "-c",
+                        f"'test -f shared_prefs/{name}.xml || echo absent'") == "absent":
+                    return {}
+                raise
+            time.sleep(.1)
     return {node.attrib["name"]: node.attrib.get("value", node.text or "") for node in root}
 
 
