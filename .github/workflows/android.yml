@@ -119,44 +119,47 @@ jobs:
           name: ImageOverlay-source-security-audit
           path: build/security/
           if-no-files-found: warn
+  format:
+    needs: ci-plan
+    if: needs.ci-plan.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-android-check
+      - name: Check Kotlin formatting
+        run: gradle --no-daemon ktlintCheck
+  lint:
+    needs: ci-plan
+    if: needs.ci-plan.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-android-check
+      - name: Run Android Lint
+        run: gradle --no-daemon lintDebug lintRelease
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ImageOverlay-lint
+          path: |
+            app/build/reports/lint-results-debug.*
+            app/build/reports/lint-results-release.*
+          if-no-files-found: warn
   build:
     needs: ci-plan
     if: needs.ci-plan.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: '17'
-      - name: Read Gradle version
-        id: gradle-version
-        run: echo "version=$(cat gradle-version.txt)" >> "$GITHUB_OUTPUT"
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: ${{ steps.gradle-version.outputs.version }}
-      - name: Configure Android SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          if [[ ! -f "$SDK/platforms/android-35/android.jar" || ! -x "$SDK/build-tools/35.0.0/apksigner" ]]; then
-            "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
-          fi
-          test -f "$SDK/platforms/android-35/android.jar"
-          test -x "$SDK/build-tools/35.0.0/apksigner"
-      - name: Check Kotlin formatting, run unit tests, coverage, lint and release build
-        run: |
-          args=()
-          if [[ "$GITHUB_REF" == refs/heads/develop || ( "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch ) ]]; then
-            (( GITHUB_RUN_ATTEMPT < 100 ))
-            args+=("-PdistributionCode=$((GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))")
-            if [[ "$GITHUB_REF" == refs/heads/develop ]]; then args+=(-PdistributionPreview=true); fi
-          fi
-          gradle --no-daemon "${args[@]}" ktlintCheck testDebugUnitTest jacocoDebugUnitTestReport lintDebug lintRelease assembleRelease
+          persist-credentials: false
+      - uses: ./.github/actions/setup-android-check
+      - name: Run unit tests, coverage and release build
+        run: gradle --no-daemon testDebugUnitTest jacocoDebugUnitTestReport assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: ImageOverlay-coverage
@@ -179,10 +182,7 @@ jobs:
         if: always()
         with:
           name: ImageOverlay-apk-security-audit
-          path: |
-            build/security/
-            app/build/reports/lint-results-debug.*
-            app/build/reports/lint-results-release.*
+          path: build/security/
           if-no-files-found: warn
   ui-driver:
     needs: ci-plan
@@ -365,7 +365,7 @@ jobs:
           fi
   # Stable required check; only the trusted change policy may justify skipping.
   ui-test:
-    needs: [ci-plan, metadata, build, ui-driver, adb-regression, app-sast, dependency-audit]
+    needs: [ci-plan, metadata, format, lint, build, ui-driver, adb-regression, app-sast, dependency-audit]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -379,6 +379,8 @@ jobs:
           SAST_REQUIRED: ${{ needs.ci-plan.outputs.sast }}
           NPM_REQUIRED: ${{ needs.ci-plan.outputs.npm }}
           MAVEN_REQUIRED: ${{ needs.ci-plan.outputs.maven }}
+          FORMAT_RESULT: ${{ needs.format.result }}
+          LINT_RESULT: ${{ needs.lint.result }}
           BUILD_RESULT: ${{ needs.build.result }}
           DRIVER_RESULT: ${{ needs.ui-driver.result }}
           ADB_RESULT: ${{ needs.adb-regression.result }}
@@ -397,6 +399,8 @@ jobs:
               *) return 1 ;;
             esac
           }
+          check "$BUILD_REQUIRED" "$FORMAT_RESULT"
+          check "$BUILD_REQUIRED" "$LINT_RESULT"
           check "$BUILD_REQUIRED" "$BUILD_RESULT"
           if [[ "$ADB_REQUIRED" == true && "$ADB_RESULT" != success ]]; then
             echo "::error::ADB regression result is $ADB_RESULT. See adb-shard logs for the failing case."

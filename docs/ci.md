@@ -21,7 +21,9 @@
 | ワークフロー | 条件 | 内容 |
 |---|---|---|
 | Android CI / ci-plan, metadata | 全PR、main/develop push、配布タグ、手動 | 変更分類、スクリプトテスト、リリースノート検証 |
-| Android CI / build | 変更分類で必要、main/develop push、配布タグ、手動 | JVMテスト、JaCoCo、Lint、未署名APKビルド・監査 |
+| Android CI / format | build と同じ条件 | ktlintCheck でKotlinとGradle Kotlin DSLを検査 |
+| Android CI / lint | build と同じ条件 | lintDebug・lintRelease。レポートは ImageOverlay-lint に保存 |
+| Android CI / build | 変更分類で必要、main/develop push、配布タグ、手動 | JVMテスト、JaCoCo、未署名APKビルド・監査 |
 | Android CI / ui-driver | ADB回帰が必要な場合 | preview APKのビルド・監査・署名検証とテスト専用APKのビルド |
 | Android CI / adb-regression | 変更分類で必要、同じrun内の4シャード終了後 | 4シャードの全成功を要求する集約ジョブ（録画なし） |
 | Android CI / dependency-audit, app-sast | 変更分類で必要、main/develop push、配布タグ、手動 | 必要な依存監査・ソース監査。定期依存監査は全実行 |
@@ -89,7 +91,7 @@ python scripts/adb_shards.py --shard editor
 | saved-sets | saved-sets | about, missing-set |
 | collection | multi-image | saved-sets |
 
-ci-planの後、build（JVMテスト・Lint・リリース）、ui-driver（previewとテストAPK）、各シャードのエミュレータ準備を並列実行する。端末準備後に各シャードが同じrunの最新ui-driverジョブの成功を読み取り専用のActions APIで確認する。失敗・スキップ・待機上限超過時はインストールせずに失敗する。APKのダウンロードは同じrunに限定し、全シャードで同じ監査済みpreviewを使用する。ui-testはbuildとui-driverの両方の結果を確認する。各シャードは別Runner・別使い捨てAVDで同時実行し、同じAVD内の操作は直列にする。失敗したシャードが他のシャードをキャンセルしない。全ケースの割り当てが重複・欠損なしであることをホストテストで検証し、`adb-regression` はmatrix全体成功を要求、trusted mergeは個々の4シャードの成功も要求する。必須ゲート・配布時の検証を維持する。
+ci-planの後、format、lint、build（JVMテスト・JaCoCo・リリース）、ui-driver（previewとテストAPK）、各シャードのエミュレータ準備を並列実行する。端末準備後に各シャードが同じrunの最新ui-driverジョブの成功を読み取り専用のActions APIで確認する。失敗・スキップ・待機上限超過時はインストールせずに失敗する。APKのダウンロードは同じrunに限定し、全シャードで同じ監査済みpreviewを使用する。ui-testはbuildとui-driverの両方の結果を確認する。各シャードは別Runner・別使い捨てAVDで同時実行し、同じAVD内の操作は直列にする。失敗したシャードが他のシャードをキャンセルしない。全ケースの割り当てが重複・欠損なしであることをホストテストで検証し、`adb-regression` はmatrix全体成功を要求、trusted mergeは個々の4シャードの成功も要求する。必須ゲート・配布時の検証を維持する。
 
 Run 53063799417 では collection が最後に完了したため、独立した missing-set を saved-sets に移した。単体で従来の追加 saved-sets 全体を再現する場合は `--case saved-sets --case missing-set` を指定する。
 
