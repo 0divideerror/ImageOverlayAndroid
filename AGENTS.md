@@ -9,3 +9,4 @@
 
 - Target develop for features, dependency updates and release preparation. Reserve main for verified promotions and explicitly approved migration work. See docs/scheduled-release.md.
 - Keep signing in the default-branch distribution workflow. Never expose production keys to Gradle, PRs or develop scripts. Preserve the shared package, signing identity and global code ordering. Never publish preview metadata as stable.
+- Run `gradle ktlintFormat` for Kotlin sources and Gradle scripts, then `gradle ktlintCheck` before submitting. Keep bulk formatting separate from behavior changes. Preserve English KDoc and descriptive backtick test names. Android Lint remains required.

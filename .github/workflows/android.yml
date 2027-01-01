@@ -148,7 +148,7 @@ jobs:
           fi
           test -f "$SDK/platforms/android-35/android.jar"
           test -x "$SDK/build-tools/35.0.0/apksigner"
-      - name: Run unit tests, coverage, lint and release build
+      - name: Check Kotlin formatting, run unit tests, coverage, lint and release build
         run: |
           args=()
           if [[ "$GITHUB_REF" == refs/heads/develop || ( "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch ) ]]; then
@@ -156,7 +156,7 @@ jobs:
             args+=("-PdistributionCode=$((GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))")
             if [[ "$GITHUB_REF" == refs/heads/develop ]]; then args+=(-PdistributionPreview=true); fi
           fi
-          gradle --no-daemon "${args[@]}" testDebugUnitTest jacocoDebugUnitTestReport lintDebug lintRelease assembleRelease
+          gradle --no-daemon "${args[@]}" ktlintCheck testDebugUnitTest jacocoDebugUnitTestReport lintDebug lintRelease assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: ImageOverlay-coverage

@@ -14,6 +14,13 @@ JDK 17、Gradle 9.5.0、Android SDK 35を使用します。
 gradle testDebugUnitTest jacocoDebugUnitTestReport lintDebug assembleDebug
 ```
 
+Kotlinの整形にはktlint 1.8.0を使用します。アプリとUIドライバーのソース、テスト、Gradle Kotlin DSLが対象です。整形だけの変更は機能変更と別にコミットしてください。英語のKDocと、期待する動作を示すバッククォート付きのテスト名を維持します。CIでは整形チェックとAndroid Lintの両方を実行します。ktlintの依存関係はAPKから分離し、Maven監査に含めます。
+
+```bash
+gradle ktlintFormat
+gradle ktlintCheck
+```
+
 GitHub Actionsでもテスト・Lint・APKビルドを実行し、JaCoCoのHTML・XMLカバレッジをArtifactsに保存します。デバッグAPKは [Actions](../../../actions) のArtifactsから取得できます（実行成功後）。
 
 テスト専用デバッグ版のアプリIDは `io.github.zerodivideerror.imageoverlay.preview`、リリース版は `io.github.zerodivideerror.imageoverlay` です。旧版との共存も可能です。デバッグ署名はrunnerごとに変わり得るため、継続利用には同一のリリース署名を推奨します。
