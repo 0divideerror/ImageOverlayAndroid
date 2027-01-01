@@ -9,11 +9,8 @@ test('IMG-01 cancelling the document picker preserves current edits', async ({ s
   relaunch();
   await expect(screen.getByText('Image selected')).toBeVisible();
   const before = state();
-  await screen.getByText('Change image').tap();
-  // Multiple-image selection now uses an action menu before opening the system picker.
-  await expect(screen.getByText('Image actions', { exact: true })).toBeVisible();
-  await screen.getByText('Change image', { exact: true }).tap();
-  await waitState('system document picker opened', s => /documentsui/i.test(s.foreground));
+  await screen.getByLabel('Add images').tap();
+  await waitState('system document picker opened', s => /documentsui|photopicker|providers[.]media/i.test(s.foreground));
   // Verify actual system Back navigation through the dedicated emulator shell.
   pickerBack();
   await waitState('editor resumed after picker cancellation', s => /MainActivity/.test(s.foreground));
@@ -27,7 +24,7 @@ test('IMG-01 empty preview opens the picker and cancellation stays empty', async
   relaunch();
   await expect(screen.getByLabel('Tap to select an image')).toBeVisible();
   await screen.getByLabel('Tap to select an image').tap();
-  await waitState('system document picker opened', s => /documentsui/i.test(s.foreground));
+  await waitState('system document picker opened', s => /documentsui|photopicker|providers[.]media/i.test(s.foreground));
   pickerBack();
   await waitState('editor resumed after picker cancellation', s => /MainActivity/.test(s.foreground));
   await expect(screen.getByLabel('Tap to select an image')).toBeVisible();
@@ -82,7 +79,7 @@ test('IMG-04 clearing a selected image preserves its original and saved set', as
   relaunch();
   await expect(screen.getByText('Image selected')).toBeVisible();
   const before = state();
-  await screen.getByLabel('Clear selection').tap();
+  await screen.getByLabel('Remove image').tap();
   await expect(screen.getByLabel('Tap to select an image')).toBeVisible();
   await waitState('selection cleared, source and saved sets retained', s => s.uri === null && !s.running && s.sourceExists);
   assert.deepEqual(state().sets, before.sets);
@@ -126,10 +123,10 @@ test('LOC-02 in-app language selection persists across restart without changing 
   const before = state();
   await screen.getByLabel('Language / 言語: English').tap();
   await screen.getByText('日本語').tap();
-  await expect(screen.getByText('画像を変更')).toBeVisible();
+  await expect(screen.getByLabel('画像を追加')).toBeVisible();
   await waitState('Japanese choice persisted', s => s.language === 'ja');
   relaunch();
-  await expect(screen.getByText('画像を変更')).toBeVisible();
+  await expect(screen.getByLabel('画像を追加')).toBeVisible();
   assert.deepEqual(editing(state()), editing(before));
 });
 

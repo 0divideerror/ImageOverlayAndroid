@@ -23,6 +23,7 @@ gradle.projectsEvaluated {
                     }
                 }
             }
+            collect(gradle.rootProject.configurations.findByName('ktlint'), 'ktlint')
             gradle.rootProject.allprojects.each { p ->
                 collect(p.buildscript.configurations.findByName('classpath'), "buildscript" + p.path.replace(':', '_'))
                 ['debugRuntimeClasspath', 'releaseRuntimeClasspath',

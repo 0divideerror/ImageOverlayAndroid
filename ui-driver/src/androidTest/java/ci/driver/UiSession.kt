@@ -22,16 +22,22 @@ class UiSession {
         if (!isVisibleToUser || (q.has("enabled") && isEnabled != q.getBoolean("enabled")) ||
             (q.optBoolean("clickable") && !isClickable) || (q.optBoolean("focused") && !isFocused) ||
             !packageName.toString().contains(q.optString("package"), ignoreCase = true)
-        ) return false
-        if (q.has("toggle") && viewIdResourceName?.endsWith(":id/overlay_toggle_" + q.getString("toggle")) != true)
+        ) {
             return false
+        }
+        if (q.has("toggle") && viewIdResourceName?.endsWith(":id/overlay_toggle_" + q.getString("toggle")) != true) {
+            return false
+        }
         val value = q.getString("value")
-        if (q.optBoolean("dialog"))
+        if (q.optBoolean("dialog")) {
             return className?.toString() == "android.widget.Button" && text?.toString().equals(value, true)
+        }
         val prefix = q.optBoolean("prefix")
+
         /** Only explicit prefix searches may match longer labels. */
-        fun accepts(label: CharSequence?) = label != null &&
-            (if (prefix) label.startsWith(value) else label.toString() == value)
+        fun accepts(label: CharSequence?) =
+            label != null &&
+                (if (prefix) label.startsWith(value) else label.toString() == value)
         return when (q.getString("attr")) {
             "text" -> accepts(text)
             "content-desc" -> accepts(contentDescription)
@@ -48,15 +54,17 @@ class UiSession {
         try {
             uiAutomator {
                 val timeout = q.getLong("timeout")
-                val target = if (q.getString("attr") == "label") {
-                    val nodes = onElements(timeoutMs = timeout) { matches(q) }
-                    nodes.firstOrNull { it.isClickable } ?: nodes.firstOrNull()
-                } else {
-                    onElementOrNull(timeoutMs = timeout) { matches(q) }
-                }
+                val target =
+                    if (q.getString("attr") == "label") {
+                        val nodes = onElements(timeoutMs = timeout) { matches(q) }
+                        nodes.firstOrNull { it.isClickable } ?: nodes.firstOrNull()
+                    } else {
+                        onElementOrNull(timeoutMs = timeout) { matches(q) }
+                    }
                 val rect = target?.visibleBounds
-                if (rect != null && !rect.isEmpty)
+                if (rect != null && !rect.isEmpty) {
                     result.put("bounds", JSONArray(listOf(rect.left, rect.top, rect.right, rect.bottom)))
+                }
             }
         } catch (_: StaleObjectException) {
             // A window transition invalidated this result. Host retries from a new root.
@@ -80,17 +88,30 @@ class UiSession {
                         check(client.peerCredentials.uid in setOf(0, 2000))
                         client.soTimeout = 5000
                         val request = JSONObject(client.inputStream.bufferedReader().readLine() ?: return@use)
-                        val response = when (request.getString("op")) {
-                            "ready" -> JSONObject().put("ready", true)
-                            "stop" -> JSONObject().also { running = false }
-                            "find" -> lookup(request)
-                            "snapshot" -> {
-                                val xml = ByteArrayOutputStream()
-                                device.dumpWindowHierarchy(xml)
-                                JSONObject().put("xml", xml.toString("UTF-8"))
+                        val response =
+                            when (request.getString("op")) {
+                                "ready" -> {
+                                    JSONObject().put("ready", true)
+                                }
+
+                                "stop" -> {
+                                    JSONObject().also { running = false }
+                                }
+
+                                "find" -> {
+                                    lookup(request)
+                                }
+
+                                "snapshot" -> {
+                                    val xml = ByteArrayOutputStream()
+                                    device.dumpWindowHierarchy(xml)
+                                    JSONObject().put("xml", xml.toString("UTF-8"))
+                                }
+
+                                else -> {
+                                    error("Unsupported operation")
+                                }
                             }
-                            else -> error("Unsupported operation")
-                        }
                         client.outputStream.write((response.toString() + "\n").toByteArray())
                     }
                 }

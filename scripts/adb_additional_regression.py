@@ -2,6 +2,7 @@
 """Mandatory ADB assertions previously covered only by the optional locator suite."""
 import argparse
 import collections
+import io
 import os
 import re
 import subprocess
@@ -213,14 +214,14 @@ def replace_text(previous, value):
 
 def cancel_picker():
     """Wait for a real interactive DocumentsUI hierarchy before sending Back."""
-    wait_state("document picker opened", lambda s: "documentsui" in s["foreground"].lower())
+    wait_state("document picker opened", lambda s: ui_session.is_picker(s["foreground"]))
     for _ in range(20):
         if ui_session.active():
             if ui_session.picker_ready():
                 break
             continue
         root = hierarchy()
-        if root is not None and any("documentsui" in n.get("package", "").lower()
+        if root is not None and any(ui_session.is_picker(n.get("package", ""))
                                     and n.get("clickable") == "true"
                                     and n.get("enabled") == "true" for n in root.iter("node")):
             break
@@ -236,9 +237,7 @@ def editor_regressions():
     seed("edited")
     find("Image selected")
     before = state()
-    click("Change image")
-    find("Image actions")
-    click("Change image")
+    click("Add images")
     cancel_picker()
     find("Image selected")
     assert editing(state()) == editing(before)
@@ -250,6 +249,7 @@ def editor_regressions():
     click("Reset crop")
     wait_state("crop reset preserves layout", lambda s: s["crop"] == [0, 0, 0, 0]
                and s["cuts"] == before["cuts"] and s["overlap"] == 20)
+    find("Reset crop", enabled=False)
     click("Increase page count")
     find("3 pages")
     wait_state("page count increases", lambda s: len(s["cuts"].split(",")) == 2
@@ -260,20 +260,54 @@ def editor_regressions():
     print("PASS: existing image picker cancellation, transient zoom, crop and page reset")
 
 
+def border_visible():
+    """Find the distinctive dark frame pixels within the actual overlay's horizontal span."""
+    from PIL import Image
+
+    prefs=fixture.read_preferences("overlay")
+    x,width=int(prefs["x"]),int(prefs["width"])
+    data=subprocess.check_output(["adb","-s",SERIAL,"exec-out","screencap","-p"],timeout=20)
+    with Image.open(io.BytesIO(data)) as screen:
+        strip=screen.convert("RGB").crop((max(0,x-2),0,min(screen.width,x+width+2),screen.height))
+        colors=strip.getcolors(maxcolors=strip.width*strip.height)
+    return next((count for count,color in colors if color==(32,55,47)),0)>=width//2
+
+
+def wait_border(expected):
+    """Require rendered pixels to reflect the toggle, beyond the stored preference."""
+    deadline=time.monotonic()+10
+    while time.monotonic()<deadline:
+        if border_visible()==expected:
+            return
+        time.sleep(.25)
+    raise AssertionError(f"Overlay frame pixels did not reflect border={expected}")
+
+
 def overlay_regressions():
-    """OVL-01/02/05/06: explicit service and permission behavior, touch-through persistence."""
+    """OVL-01/02/05/06/07: explicit service and permission behavior, touch-through persistence."""
     seed()
     find("Image selected")
     initial = state()
-    assert initial["opacity"] == 1 and not initial["touchThrough"] and not initial["running"]
+    assert initial["opacity"] == 1 and not initial["touchThrough"] and not initial["running"] and not initial["overlayBorder"]
     click("Show overlay")
     wait_state("overlay starts", lambda s: s["running"])
     find("Overlay is visible")
-    click("Stop overlay")
+    wait_border(False)
+    click("Overlay border", scroll="down")
+    wait_state("border enabled while running",lambda s: s["running"] and s["overlayBorder"])
+    wait_border(True)
+    click("Overlay border")
+    wait_state("border disabled while running",lambda s: s["running"] and not s["overlayBorder"])
+    wait_border(False)
+    click("Overlay border")
+    wait_state("border persisted",lambda s: s["overlayBorder"])
+    click("Stop overlay",scroll="down")
     wait_state("overlay stops", lambda s: not s["running"])
     fixture.launch_editor()
     find("Image selected")
-    assert not state()["running"] and state()["uri"] == initial["uri"]
+    assert not state()["running"] and state()["uri"] == initial["uri"] and state()["overlayBorder"]
+    click("Overlay border",scroll="down")
+    wait_state("border can be disabled after restart",lambda s: not s["overlayBorder"])
     click("Touch through", scroll="down")
     wait_state("touch-through enabled without opacity change", lambda s: s["touchThrough"] and s["opacity"] == 1)
     fixture.launch_editor()
@@ -308,7 +342,7 @@ def about_regression():
     click("日本語")
     wait_state("Japanese persisted", lambda s: s["language"] == "ja")
     fixture.launch_editor()
-    find("画像を変更")
+    find("画像を追加")
     assert editing(state()) == editing(initial)
     click("アプリについて", scroll="down")
     find("プライバシー・データの取り扱い")
@@ -330,8 +364,11 @@ def open_my_sets():
         windows = command("dumpsys", "window")
         focus = next((line for line in windows.splitlines() if "mCurrentFocus=" in line), "")
         if PKG in focus and "MySetsActivity" in focus:
-            find("Search my sets")
-            return
+            previous = find("Search my sets")
+            # Window focus can precede the end of the activity slide animation.
+            time.sleep(.15)
+            if previous == find("Search my sets"):
+                return
         time.sleep(.1)
     raise AssertionError(f"My sets did not receive focus: {focus}")
 
@@ -342,7 +379,7 @@ def saved_set_regressions():
     find("Image selected")
     initial = state()
     original = named(initial, "Reference receipt")
-    click("Clear selection")
+    click("Remove image")
     find("Tap to select an image")
     cleared = wait_state("selection cleared", lambda s: s["uri"] is None and not s["running"] and s["sourceExists"])
     assert cleared["sets"] == initial["sets"]

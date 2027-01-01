@@ -42,12 +42,14 @@ class DeviceTransitionTests(unittest.TestCase):
 
     def test_list_requires_window_focus_before_selecting_a_card(self, sleep):
         focused = f"mCurrentFocus=Window{{id u0 {extra.PKG}/.MySetsActivity}}"
-        with mock.patch.object(extra, "command", side_effect=["mCurrentFocus=null", focused]), \
+        with mock.patch.object(extra, "command", side_effect=["mCurrentFocus=null", focused, focused]), \
              mock.patch.object(extra, "click") as click, mock.patch.object(extra, "find") as find:
+            stable = (24, 150, 640, 230)
+            find.side_effect = [(40, 150, 656, 230), stable, stable, stable]
             extra.open_my_sets()
             click.assert_called_once_with("My sets")
-            sleep.assert_called_once()
-            find.assert_called_once_with("Search my sets")
+            self.assertEqual(sleep.call_args_list, [mock.call(.1), mock.call(.15)] * 2)
+            self.assertEqual(find.call_args_list, [mock.call("Search my sets")] * 4)
 
     def test_list_labels_cannot_satisfy_rename_input(self, sleep):
         root = ET.fromstring(f'<hierarchy><node text="Other receipt" package="{extra.PKG}" '

@@ -8,6 +8,14 @@ from ci_changes import FULL, classify, compare_api, required_jobs
 
 
 class ChangePolicyTests(unittest.TestCase):
+    def test_build_requires_format_and_android_lint_only_when_selected(self):
+        """Keep full runs gated without expanding npm-only or docs-only CI."""
+        group = {"build", "format", "lint"}
+        for plan in (FULL, {"build"}, classify([(".editorconfig", "modified")])):
+            self.assertTrue(group <= required_jobs(plan))
+        for plan in (set(), {"npm"}, {"formal"}):
+            self.assertTrue(group.isdisjoint(required_jobs(plan)))
+
     def test_manual_locator_changes_do_not_run_android(self):
         self.assertEqual(classify([("e2e/tests/editor.e2e.ts", "modified")]), set())
 

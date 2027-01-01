@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart TD
-  Picker[Android document picker / provider] --> Main[MainActivity]
+  Picker[Android Photo Picker or document provider] --> Main[MainActivity]
   Main --> Preview[CropPreview]
   Main --> Sets[MySetsActivity]
   Main --> About[AboutActivity / bundled LICENSE]
@@ -82,6 +82,7 @@ Base64 URL safe、パディングなし、UTF-8。時刻はUnix epochミリ秒�
 | オーバーレイの現在ページ（最大2048px目安） | Serviceのworker。ページ要求・世代一致時のみ反映、同じ要求のときはアクセスを再検証 |
 | マイセットのサムネイル（最大320px） | MySetsActivityのworker、ダイアログを閉じたら処理キャンセル・画像参照を外す |
 | 保存前のアクセス確認 | MySetsActivityのsave worker、選択revisionと保存レコードの再確認後にcommit |
+| 画像管理のサムネイル | 並び替え中は表示位置だけを動かす。保存成功時に同じ行とサムネイルを再利用して番号を更新し、失敗時は元の位置へ戻す。除外時は対象行の参照を破棄し、残りの行を再レイアウト後の描画前に移動前の位置へ戻してからアニメーションする。ダイアログごとにGalleryRowsが最大16件を直列処理。閉じるとキューと表示参照を破棄し、遅着したBitmapを解放。URI権限は変更しない。 |
 | 永続URI権限・InputStream・RegionDecoder | URIは参照集合で管理。ストリームはuse、RegionDecoderはfinallyでrecycle |
 
 画像の長辺を制限し、対応形式では必要な領域のみデコードする。EXIF回転や非対応形式は向きが正しい縮小画像の領域切り出しにフォールバックする。領域サンプリングやOSデコーダの実際のメモリ使用量には差があり、上記長辺をヒープ総量保証として扱わない。
@@ -126,3 +127,17 @@ Base64 URL safe、パディングなし、UTF-8。時刻はUnix epochミリ秒�
 - ImageCollection は変更のないスナップショット、JoinedPagePlanner は Canvas を含まない計算、PageDecoder は最終ページ Bitmap の所有者を分離する。
 - 保存は v3 の URI 集合を持つレコードを追加し v1/v2 を維持する。選択トランザクションは旧設定を保持し、commit 成功後にのみ未参照 URI を解放する。
 - 詳細契約・メモリ境界は [複数画像仕様](multi-image.md) を参照。
+
+## State and resource review (#17)
+
+The editor and service apply preference changes on the main thread. Background decoding returns results to that thread and must check the request revision before publishing. Comparing values is an optimization within that boundary and provides no cross-process locking.
+
+| Area | Decision and retry contract |
+|---|---|
+| Crop, page layout and geometry | Keep bounds and page calculations pure. Skip equal absolute display settings. Repeated zoom, drag and page gestures are separate user inputs. |
+| Source membership | Applying the same stored collection again preserves revision and grants. Explicit selection and saved-set restoration still issue a fresh revision even for the same URI because old callbacks must expire and geometry can reset. |
+| My Sets | Validate the name and capture time at the operation boundary. Replaying an identical snapshot and timestamp does not write or reorder it. A later explicit save may refresh the timestamp. Restore the prior preference map after a failed commit before retrying. |
+| URI grants and image I/O | Commit membership before releasing unused references. Stale clears cannot release a new selection. Streams and temporary snapshots belong to the decoder. Keep readability checks on refresh because a provider can revoke access independently. |
+| Service and window | Keep one attached root per service and remove it on destruction. Preserve foreground acknowledgement and permission checks on repeated starts. The notification toggle is an intentional event. Generation checks discard stale render results. |
+
+Deferred work includes durable recovery from a second failed rollback and coordination between processes. Neither is guaranteed by SharedPreferences. No format, visible behavior or modeled transition changed. Existing Lean invariants remain applicable to the model. JVM tests additionally count preference writes and grant releases, which are outside that model.

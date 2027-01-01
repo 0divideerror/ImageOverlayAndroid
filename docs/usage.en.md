@@ -6,7 +6,7 @@ The demonstrations use the actual Android UI and a fictional reference checklist
 
 ## 1. Select your image
 
-Tap the empty preview to select an image. Use **Change image** to replace it.
+Tap the empty preview or + to select up to 16 images. Tap either side or swipe horizontally to change images. In Manage images, long-press an image card and drag it directly. Release to save the new order and return to the regular list. You can also choose Add from files. The top-right × removes the current image. The bottom-right trash icon clears all images. Original files are preserved.
 
 <!-- select:start -->
 **Empty image selection preview**
@@ -16,7 +16,7 @@ Tap the empty preview to select an image. Use **Change image** to replace it.
 
 ## 2. Adjust the visible area
 
-Drag the corners or edges of the crop frame to exclude unwanted regions. Drag inside the frame to move it. Pinch or use − / + to zoom for finer adjustments. Use **Fit preview** to reset the preview zoom.
+Drag the corners or edges of the crop frame to exclude unwanted regions. Drag inside the frame to move it. Pinch or use − / + to zoom for finer adjustments. Use **Fit preview** to reset the preview zoom. Reset crop is enabled only when the current image has been cropped.
 
 <!-- crop:start -->
 **Cropping and visible region**
@@ -45,6 +45,8 @@ Use − / + to set the page count, then drag the green dividers to adjust each p
 <!-- pages:end -->
 
 ## 4. Display over another app
+
+Enable **Overlay border** to add a thin outlined frame with slightly rounded corners. It is off by default and can be toggled while the overlay is running.
 
 Tap the green overlay display button. On first use, grant Android's display-over-other-apps permission. Switch apps, drag the overlay to move it and pinch to resize it. Tap to reveal × and ‹ / › controls.
 

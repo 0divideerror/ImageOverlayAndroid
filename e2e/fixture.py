@@ -51,13 +51,13 @@ def wait_for_picker_focus(timeout=30):
     foreground = ""
     while time.monotonic() < deadline:
         foreground = foreground_activity()
-        if "documentsui" not in foreground.lower() or "PickActivity" not in foreground:
+        picker = r"\b[\w.]+(?:documentsui|photopicker|providers\.media)[\w.]*/[^\s}]*Pick(?:er)?Activity\b"
+        if not re.search(picker, foreground, re.I):
             raise RuntimeError(f"Document picker is not the foreground activity: {foreground}")
         focus = next((line.strip() for line in adb("shell", "dumpsys", "window", "windows").splitlines()
                       if "mCurrentFocus=" in line), "")
         # Require a real focused picker window, not an activity record or a splash/ANR dialog.
-        if re.search(r"\b(?:com\.google\.android\.documentsui|com\.android\.documentsui)/"
-                     r"[^\s}]*PickActivity\b", focus):
+        if re.search(picker, focus, re.I):
             return
         time.sleep(0.25)
     raise RuntimeError(f"Document picker did not receive window focus: {foreground}; {focus}")
@@ -140,6 +140,7 @@ def read_state():
                           cuts=prefs.get("pageCuts", ""), index=int(prefs.get("pageIndex", 0)),
                           overlap=int(prefs.get("pageOverlap", 0)), opacity=float(prefs.get("opacity", 1)),
                           touchThrough=prefs.get("pass", "false") == "true",
+                          overlayBorder=prefs.get("overlayBorder", "false") == "true",
                           width=int(prefs["width"]) if "width" in prefs else None,
                           sets=sets, sourceExists=source, language=read_preferences("app_settings").get("language"),
                           running="ServiceRecord" in adb("shell", "dumpsys", "activity", "services", f"{PKG}/{SERVICE}"))

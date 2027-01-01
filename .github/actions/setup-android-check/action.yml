@@ -1,0 +1,41 @@
+name: Set up Android checks
+description: Use the pinned Gradle and SDK versions for independent Android CI jobs.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - name: Read Gradle version
+      shell: bash
+      id: gradle-version
+      run: echo "version=$(cat gradle-version.txt)" >> "$GITHUB_OUTPUT"
+    - uses: gradle/actions/setup-gradle@v4
+      with:
+        gradle-version: ${{ steps.gradle-version.outputs.version }}
+    - name: Configure Android SDK
+      shell: bash
+      run: |
+        set -euo pipefail
+        SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+        echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+        echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+        echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+        if [[ ! -f "$SDK/platforms/android-35/android.jar" || ! -x "$SDK/build-tools/35.0.0/apksigner" ]]; then
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
+        fi
+        test -f "$SDK/platforms/android-35/android.jar"
+        test -x "$SDK/build-tools/35.0.0/apksigner"
+    - name: Use the same distribution settings for build and lint
+      if: github.job != 'format'
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [[ "$GITHUB_REF" == refs/heads/develop || ( "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch ) ]]; then
+          (( GITHUB_RUN_ATTEMPT < 100 ))
+          echo "ORG_GRADLE_PROJECT_distributionCode=$((GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF" == refs/heads/develop ]]; then
+            echo "ORG_GRADLE_PROJECT_distributionPreview=true" >> "$GITHUB_ENV"
+          fi
+        fi

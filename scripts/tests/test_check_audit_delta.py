@@ -27,6 +27,12 @@ class AuditPolicyTest(unittest.TestCase):
         path.write_text(data)
         return path
 
+    def test_formatter_dependencies_retain_any_apk_scope(self):
+        """A shared artifact must still trigger the unconditional APK gate."""
+        lock = self.write("gradle.lockfile", "g:cli:1=ktlint\ng:a:1=ktlint,_app_releaseRuntimeClasspath\n")
+        self.assertEqual(inventory(lock), {("g:cli", "1"): {"build"}, ("g:a", "1"): {"app", "build"}})
+        self.assertFalse(assess(None, {self.build, self.app}, {self.build}))
+
     def test_ordinary_pr_allows_unchanged_build_debt(self):
         self.assertTrue(assess({self.build}, {self.build}, set()))
 

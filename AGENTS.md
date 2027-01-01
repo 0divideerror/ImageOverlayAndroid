@@ -9,3 +9,11 @@
 
 - Target develop for features, dependency updates and release preparation. Reserve main for verified promotions and explicitly approved migration work. See docs/scheduled-release.md.
 - Keep signing in the default-branch distribution workflow. Never expose production keys to Gradle, PRs or develop scripts. Preserve the shared package, signing identity and global code ordering. Never publish preview metadata as stable.
+- Run `gradle ktlintFormat` for Kotlin sources and Gradle scripts, then `gradle ktlintCheck` before submitting. Keep bulk formatting separate from behavior changes. Preserve English KDoc and descriptive backtick test names. Android Lint remains required.
+
+## State transitions and retries
+
+- Prefer deterministic calculations over hidden I/O. Pass snapshots, time and other variable inputs explicitly to decisions. Separate the UI event, the target state and the effect that applies it.
+- Make absolute commands safe to replay. Avoid duplicate writes, notifications, windows and grants. Compare normalized state and resource ownership, including revisions. Never acknowledge a failed operation as applied. Test retry after failure and stale or repeated delivery.
+- Relative gestures, next page, toggles and explicit new selections are events. Preserve each deliberate action. Document why a repeat matters. Use revision checks or serialization when delivery may race. An existence check alone does not provide synchronization.
+- Review both data and effects. Pure functions need deterministic results, not mathematical idempotence. Track ownership through cancellation, partial failure and recreation. Keep small pure functions and inject only dependencies needed for testing.

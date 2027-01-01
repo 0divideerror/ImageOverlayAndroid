@@ -87,6 +87,8 @@ def required_jobs(plan):
     names = {"build": "build", "adb": "adb-regression", "sast": "app-sast",
              "npm": "dependency-audit / npm", "maven": "dependency-audit / maven-and-python"}
     jobs.update(names[key] for key in plan if key in names)
+    if "build" in plan:
+        jobs.update(("format", "lint"))
     if "adb" in plan:
         jobs.add("ui-driver")
         jobs.update(required_shard_jobs())
