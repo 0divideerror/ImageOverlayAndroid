@@ -263,7 +263,7 @@ jobs:
       - name: Start timing the small dependency cache
         run: echo "PIP_CACHE_START=$(date +%s)" >> "$GITHUB_ENV"
       - name: Cache Python package downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/ci-pip-cache
           key: ci-pip-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements.txt') }}
@@ -282,7 +282,7 @@ jobs:
       - name: Check for a cached AOSP image
         if: env.CI_SKIP_SDK_CACHE != 'true'
         id: image-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         continue-on-error: true
         with:
           path: /usr/local/lib/android/sdk/system-images/android-35/default/x86_64
@@ -291,7 +291,7 @@ jobs:
       - name: Check for an existing emulator SDK cache
         if: env.CI_SKIP_SDK_CACHE != 'true'
         id: sdk-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         continue-on-error: true
         with:
           path: /usr/local/lib/android/sdk/emulator
