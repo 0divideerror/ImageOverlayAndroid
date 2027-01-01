@@ -103,7 +103,7 @@ final class ProbeController: UIViewController, AVPictureInPictureControllerDeleg
                 try FixtureMovie.write(to: url)
                 DispatchQueue.main.async { [weak self] in self?.configure(url) }
             } catch {
-                DispatchQueue.main.async { [weak self] in self?.record("fixture-error: \(error.localizedDescription)") }
+                DispatchQueue.main.async { [weak self] in self?.switcher.isEnabled = true; self?.record("fixture-error: \(error.localizedDescription)") }
             }
         }
     }
@@ -119,14 +119,18 @@ final class ProbeController: UIViewController, AVPictureInPictureControllerDeleg
         }
         guard let url = url else {
             still.display.videoGravity = .resizeAspect
-            frameObservation = still.display.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
-                guard layer.isReadyForDisplay else { return }
-                DispatchQueue.main.async { [weak self] in
-                    guard let self = self, !self.displayedFrame else { return }
-                    self.displayedFrame = true
-                    self.record("fixture-frame-ready")
-                    self.refreshAvailability()
+            if #available(iOS 17.4, *) {
+                frameObservation = still.display.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+                    guard layer.isReadyForDisplay else { return }
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self = self, !self.displayedFrame else { return }
+                        self.displayedFrame = true
+                        self.record("fixture-frame-ready")
+                        self.refreshAvailability()
+                    }
                 }
+            } else {
+                record("verify-first-frame-visually")
             }
             show(1)
             guard AVPictureInPictureController.isPictureInPictureSupported() else {
@@ -175,11 +179,17 @@ final class ProbeController: UIViewController, AVPictureInPictureControllerDeleg
         }
     }
 
+    /// Older iOS versions need visual inspection because readiness KVO is unavailable.
+    private var frameEligible: Bool {
+        if #available(iOS 17.4, *) { return !direct || displayedFrame }
+        return true
+    }
+
     /// Enable only when the system reports a real PiP-capable presentation.
     private func refreshAvailability() {
         guard let pip = pip else { return }
-        button.isEnabled = (pip.isPictureInPicturePossible && (!direct || displayedFrame)) || pip.isPictureInPictureActive
-        if pip.isPictureInPicturePossible && (!direct || displayedFrame) {
+        button.isEnabled = (pip.isPictureInPicturePossible && frameEligible) || pip.isPictureInPictureActive
+        if pip.isPictureInPicturePossible && frameEligible {
             record("pip-possible")
             if probing && !requested { togglePiP() }
         }
@@ -219,7 +229,12 @@ final class ProbeController: UIViewController, AVPictureInPictureControllerDeleg
             let code = CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault,
                 imageBuffer: pixels, formatDescription: format, sampleTiming: &timing, sampleBufferOut: &sample)
             guard code == noErr, let sample = sample else { record("sample-error \(code)"); return }
-            sample.sampleAttachments[0].displayImmediately = true
+            guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true),
+                  let flags = (attachments as NSArray).firstObject as? NSMutableDictionary else {
+                record("sample-attachment-error")
+                return
+            }
+            flags[kCMSampleAttachmentKey_DisplayImmediately] = true
             still.display.enqueue(sample)
             page = number
             record("sample-enqueued-\(number)")
@@ -249,8 +264,8 @@ final class ProbeController: UIViewController, AVPictureInPictureControllerDeleg
 
     /// Finish unsupported skips immediately.
     func pictureInPictureController(_ controller: AVPictureInPictureController, skipByInterval interval: CMTime,
-                                    completionHandler: @escaping () -> Void) {
-        completionHandler()
+                                    completion: @escaping () -> Void) {
+        completion()
     }
 
     /// Seek to the corresponding still-image segment in the video.
