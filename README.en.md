@@ -65,7 +65,7 @@ See the [illustrated usage guide](docs/usage.en.md) for step-by-step instruction
 
 | Action | How |
 | --- | --- |
-| Select an image | Tap the empty preview or + to add images. In Manage images, turn on Reorder and drag a handle |
+| Select an image | Tap the empty preview or + to add images. Tap either side or swipe to switch images. In Manage images, long-press an image and drag a handle |
 | Zoom and pan the preview | Pinch or use − / + to zoom, pan with two fingers, or reset to fit the whole image |
 | Adjust the visible region | Drag the corners or edges of the crop rectangle |
 | Reset cropping | Tap the reset crop icon below the preview |
@@ -75,7 +75,7 @@ See the [illustrated usage guide](docs/usage.en.md) for step-by-step instruction
 | My Sets | Save, load or delete configurations in My Sets. A set cannot be loaded if its source image has been deleted |
 | Change the displayed page | Tap the overlay and use ‹ / › |
 | Move or resize the overlay | Drag or pinch with two fingers |
-| Clear the selected image | Tap the trash icon below the preview (the original image is not deleted) |
+| Clear the selected image | Tap × for the current image or the trash icon for all images. Originals are preserved |
 | Close the overlay | Tap the overlay and press ×, or stop it from the notification or red stop button |
 | Interact with the app underneath | Enable touch-through; disable it from the notification or app screen |
 

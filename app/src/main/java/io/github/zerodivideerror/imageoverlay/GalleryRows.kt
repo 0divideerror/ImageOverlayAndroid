@@ -12,7 +12,7 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
+import android.widget.TextView
 import java.lang.ref.WeakReference
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -40,15 +40,28 @@ internal class GalleryRows(
     private val autoScroll = Runnable { track() }
 
     /** Allow scrolling in either mode. Only the handle captures touch while sorting. */
-    @SuppressLint("UseSwitchCompatOrMaterialCode")
-    fun attach(sorting: Boolean) {
-        val toggle =
-            Switch(host).apply {
-                setText(R.string.sort_images)
-                isChecked = sorting
+    fun attach(
+        sorting: Boolean,
+        onModeChange: (Boolean) -> Unit,
+    ) {
+        val hint =
+            TextView(host).apply {
+                setText(if (sorting) R.string.sort_images else R.string.sort_hint)
+                gravity = android.view.Gravity.CENTER
                 visibility = if (collection.images.size > 1) View.VISIBLE else View.GONE
             }
-        body.addView(toggle, -1, host.dp(48))
+        body.addView(hint, -1, host.dp(48))
+        var active = sorting
+
+        /** Enter once without triggering selection or deletion on release. */
+        fun beginSorting(): Boolean {
+            if (active || collection.images.size < 2) return false
+            active = true
+            hint.setText(R.string.sort_images)
+            modes.forEach { it(true) }
+            onModeChange(true)
+            return true
+        }
         collection.images.forEachIndexed { i, image ->
             val row = LinearLayout(host).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
             rows.add(row)
@@ -98,13 +111,16 @@ internal class GalleryRows(
                 trash.visibility = if (enabled) View.GONE else View.VISIBLE
                 handle.visibility = if (enabled) View.VISIBLE else View.GONE
                 label.isEnabled = !enabled
+                thumb.isEnabled = !enabled
+            }
+            thumb.setOnClickListener { if (!active) select(i) }
+            if (collection.images.size > 1) {
+                row.setOnLongClickListener { beginSorting() }
+                thumb.setOnLongClickListener { beginSorting() }
+                label.setOnLongClickListener { beginSorting() }
             }
             showMode(sorting)
             modes.add(::showMode)
-        }
-        toggle.setOnCheckedChangeListener { _, enabled ->
-            finishDrag(false)
-            modes.forEach { it(enabled) }
         }
         highlight()
     }

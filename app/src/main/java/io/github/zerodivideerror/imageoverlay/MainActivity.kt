@@ -18,15 +18,13 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -48,12 +46,11 @@ class MainActivity : Activity() {
     private lateinit var resetCrop: ImageButton
     private lateinit var selectionActions: LinearLayout
     private lateinit var addImages: ImageButton
-    private lateinit var clearAll: Button
+    private lateinit var clearAll: ImageButton
     private var management: android.app.AlertDialog? = null
     private var galleryRows: GalleryRows? = null
-    private lateinit var previewNavigation: LinearLayout
-    private lateinit var previousImage: Button
-    private lateinit var nextImage: Button
+    private lateinit var previousImage: ImageButton
+    private lateinit var nextImage: ImageButton
     private lateinit var previewImageNumber: TextView
     private var collectionJob: java.util.concurrent.Future<*>? = null
     private var collectionTicket = 0
@@ -193,21 +190,50 @@ class MainActivity : Activity() {
                 clipToOutline = true
             }
         body.addView(gallery, spacing(-1, -2, 14))
-        gallery.addView(preview, -1, dp(320))
-        previewNavigation =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+        val stage = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
+        gallery.addView(stage, -1, dp(320))
+        stage.addView(preview, -1, -1)
+
+        /** Touch passes through to the editor for gesture arbitration. Accessibility clicks remain independent. */
+        fun action(
+            icon: Int,
+            description: Int,
+            gravity: Int,
+            click: () -> Unit,
+        ): ImageButton {
+            val control =
+                object : ImageButton(this@MainActivity) {
+                    /** Let the preview distinguish taps from a drag starting on a crop handle. */
+                    override fun onTouchEvent(event: android.view.MotionEvent): Boolean =
+                        if (bitmap == null &&
+                            description == R.string.remove_image
+                        ) {
+                            super.onTouchEvent(event)
+                        } else {
+                            false
+                        }
+
+                    /** Invoke the same action from keyboard or accessibility focus. */
+                    override fun performClick(): Boolean = super.performClick()
+                }.apply {
+                    setImageResource(icon)
+                    setBackgroundColor(Color.TRANSPARENT)
+                    contentDescription = getString(description)
+                    setOnClickListener { click() }
+                }
+            stage.addView(control, FrameLayout.LayoutParams(dp(48), dp(48), gravity))
+            return control
+        }
+        previousImage =
+            action(R.drawable.ic_previous, R.string.previous_image, Gravity.START or Gravity.CENTER_VERTICAL) { changePreviewImage(-1) }
+        nextImage = action(R.drawable.ic_next, R.string.next_image, Gravity.END or Gravity.CENTER_VERTICAL) { changePreviewImage(1) }
+        clearImage =
+            action(R.drawable.ic_remove_current, R.string.remove_image, Gravity.END or Gravity.TOP) {
+                val current = state.collection ?: return@action
+                removeSource(current, current.editIndex)
             }
-        previousImage = button("‹", false) { changePreviewImage(-1) }.apply { contentDescription = getString(R.string.previous_image) }
-        nextImage = button("›", false) { changePreviewImage(1) }.apply { contentDescription = getString(R.string.next_image) }
-        previewImageNumber = label("", 14, true).apply { gravity = Gravity.CENTER }
-        previewNavigation.addView(previousImage, LinearLayout.LayoutParams(dp(48), dp(48)))
-        previewNavigation.addView(previewImageNumber, LinearLayout.LayoutParams(0, dp(48), 1f))
-        previewNavigation.addView(nextImage, LinearLayout.LayoutParams(dp(48), dp(48)))
-        previousImage.setBackgroundColor(Color.TRANSPARENT)
-        nextImage.setBackgroundColor(Color.TRANSPARENT)
-        gallery.addView(previewNavigation, -1, dp(48))
+        preview.onNavigate = { changePreviewImage(it) }
+        preview.onRemove = { clearImage.performClick() }
         selectionActions =
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -230,27 +256,18 @@ class MainActivity : Activity() {
         }
         addImages = tool(R.drawable.ic_gallery_add, R.string.add_images) { pick(true) }
         tool(R.drawable.ic_gallery_grid, R.string.manage_images) { manageImages() }
-        clearAll =
-            button(getString(R.string.clear_all_images), false) {
-                clearSelection(R.string.selection_cleared)
-            }.apply {
-                textSize = 13f
-                setPadding(0, 0, 0, 0)
-                setBackgroundColor(Color.TRANSPARENT)
-                contentDescription = getString(R.string.clear_selection)
-            }
-        selectionActions.addView(clearAll, LinearLayout.LayoutParams(0, dp(48), 1f))
+        previewImageNumber = label("", 14, true).apply { gravity = Gravity.CENTER }
+        selectionActions.addView(previewImageNumber, LinearLayout.LayoutParams(0, dp(48), 1f))
         resetCrop =
             tool(R.drawable.ic_reset_crop, R.string.reset_crop) {
                 state.crop = Crop()
                 updatePreview()
                 refreshOverlay()
             }
-        clearImage =
-            tool(R.drawable.ic_delete, R.string.remove_image) {
-                val current = state.collection ?: return@tool
-                removeSource(current, current.editIndex)
-            }.apply { setColorFilter(stopRed) }
+        clearAll =
+            tool(R.drawable.ic_delete, R.string.clear_selection) {
+                clearSelection(R.string.selection_cleared)
+            }
         gallery.addView(selectionActions, -1, dp(48))
         body.addView(button(getString(R.string.my_sets), false) { showMySets() }, spacing(-1, dp(48), 8))
         val zoomRow =
@@ -795,82 +812,8 @@ class MainActivity : Activity() {
                 .Builder(this)
                 .setTitle(R.string.manage_images)
                 .setView(scroll)
-                .setNegativeButton(R.string.close_dialog, null)
+                .setNegativeButton(if (sorting) R.string.done_sorting else R.string.close_dialog, null)
                 .create()
-        val modes = CollectionMode.entries
-        val modeLabels = arrayOf(getString(R.string.individual_pages), getString(R.string.joined_display))
-        val mode =
-            Spinner(this).apply {
-                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, modeLabels)
-                setSelection(modes.indexOf(collection.mode))
-                contentDescription = getString(R.string.collection_mode)
-            }
-        body.addView(mode, LinearLayout.LayoutParams(-1, dp(48)))
-        mode.onItemSelectedListener =
-            object : AdapterView.OnItemSelectedListener {
-                /** Ignore initial selection; apply a new presentation without changing crops. */
-                override fun onItemSelected(
-                    parent: AdapterView<*>?,
-                    view: View?,
-                    position: Int,
-                    id: Long,
-                ) {
-                    if (!dialog.isShowing || management !== dialog || modes[position] == state.collection?.mode) return
-                    if (applyCollectionEdit((state.collection ?: return).withMode(modes[position]))) {
-                        dialog.dismiss()
-                        manageImages()
-                    }
-                }
-
-                /** A spinner with no selection does not edit the collection. */
-                override fun onNothingSelected(parent: AdapterView<*>?) {}
-            }
-        if (collection.mode == CollectionMode.JOINED) {
-            val joined = collection.joinedPages
-            body.addView(label(getString(R.string.joined_page_count, joined.count), 15, true))
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (delta in listOf(-1, 1)) {
-                row.addView(
-                    button(if (delta < 0) "−" else "＋", false) {
-                        val current = state.collection ?: return@button
-                        if (applyCollectionEdit(
-                                current.withJoinedPages(
-                                    PageLayout.even(current.joinedPages.count + delta).withOverlap(current.joinedPages.overlapPercent),
-                                ),
-                            )
-                        ) {
-                            dialog.dismiss()
-                            manageImages()
-                        }
-                    }.apply {
-                        contentDescription = getString(if (delta < 0) R.string.remove_page else R.string.add_page)
-                        isEnabled = if (delta < 0) joined.count > 1 else joined.count < PageLayout.MAX_PAGES
-                    },
-                    LinearLayout.LayoutParams(0, dp(44), 1f),
-                )
-            }
-            body.addView(row)
-            if (joined.count > 1) {
-                val overlap = label(getString(R.string.page_overlap_value, joined.overlapPercent), 13)
-                body.addView(overlap)
-                body.addView(
-                    SeekBar(this).apply {
-                        max = PageLayout.MAX_OVERLAP
-                        progress = joined.overlapPercent
-                        contentDescription = getString(R.string.page_overlap)
-                        setOnSeekBarChangeListener(
-                            onSeek({ value ->
-                                overlap.text = getString(R.string.page_overlap_value, value)
-                            }, {
-                                state.collection?.let { current ->
-                                    applyCollectionEdit(current.withJoinedPages(current.joinedPages.withOverlap(progress)))
-                                }
-                            }),
-                        )
-                    },
-                )
-            }
-        }
         val rows =
             GalleryRows(
                 this,
@@ -899,7 +842,9 @@ class MainActivity : Activity() {
                     }
                 },
             )
-        rows.attach(sorting)
+        rows.attach(sorting) { active ->
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setText(if (active) R.string.done_sorting else R.string.close_dialog)
+        }
         val files =
             button(getString(R.string.add_files), false) {
                 dialog.dismiss()
@@ -1206,15 +1151,20 @@ class MainActivity : Activity() {
         pagePlus.alpha = if (pagePlus.isEnabled) 1f else .45f
         selectionActions.visibility = if (state.uri != null) View.VISIBLE else View.GONE
         val collection = state.multiCollection
-        previewNavigation.visibility = if ((collection?.images?.size ?: 0) > 1) View.VISIBLE else View.GONE
+        val multiple = (collection?.images?.size ?: 0) > 1
+        preview.navigationEnabled = multiple
+        clearImage.visibility = if (state.uri != null) View.VISIBLE else View.GONE
+        previewImageNumber.visibility = if (multiple) View.VISIBLE else View.INVISIBLE
+        previousImage.visibility = if (multiple) View.VISIBLE else View.GONE
+        nextImage.visibility = if (multiple) View.VISIBLE else View.GONE
         if (collection != null) {
             previewImageNumber.text = getString(R.string.preview_image_number, collection.editIndex + 1, collection.images.size)
             previousImage.isEnabled = collection.editIndex > 0
             nextImage.isEnabled = collection.editIndex < collection.images.lastIndex
-            previousImage.alpha = if (previousImage.isEnabled) 1f else .45f
-            nextImage.alpha = if (nextImage.isEnabled) 1f else .45f
+            previousImage.alpha = if (previousImage.isEnabled) 1f else .18f
+            nextImage.alpha = if (nextImage.isEnabled) 1f else .18f
         }
-        clearAll.visibility = if ((collection?.images?.size ?: 0) > 1) View.VISIBLE else View.INVISIBLE
+        clearAll.visibility = if (multiple) View.VISIBLE else View.INVISIBLE
         addImages.isEnabled = (collection?.images?.size ?: 0) < ImageCollection.MAX_IMAGES
         addImages.alpha = if (addImages.isEnabled) 1f else .4f
         clearImage.isEnabled = state.uri != null

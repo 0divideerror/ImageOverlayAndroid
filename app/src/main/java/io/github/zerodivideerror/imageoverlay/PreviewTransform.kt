@@ -96,3 +96,19 @@ data class PreviewRegion(
         }
     }
 }
+
+/** Map edge taps and decisive horizontal swipes in dp to at most one source change. */
+internal fun previewStep(
+    fraction: Float,
+    dx: Float,
+    dy: Float,
+    tap: Boolean,
+    canSwipe: Boolean,
+): Int =
+    when {
+        tap && fraction <= .25f -> -1
+        tap && fraction >= .75f -> 1
+        tap || !canSwipe || kotlin.math.abs(dx) < 48f || kotlin.math.abs(dx) <= kotlin.math.abs(dy) * 1.5f -> 0
+        dx < 0 -> 1
+        else -> -1
+    }
