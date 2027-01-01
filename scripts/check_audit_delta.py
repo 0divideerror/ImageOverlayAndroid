@@ -18,7 +18,7 @@ def inventory(path):
             raise ValueError("Invalid or duplicate inventory entry: " + line)
         scopes = set()
         for label in labels.split(","):
-            if label.startswith("buildscript"):
+            if label.startswith("buildscript") or label == "ktlint":
                 scopes.add("build")
             elif label.endswith(("UnitTestRuntimeClasspath", "UnitTestCompileClasspath")):
                 scopes.add("test")
