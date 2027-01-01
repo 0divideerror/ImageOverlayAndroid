@@ -3,10 +3,13 @@ package io.github.zerodivideerror.imageoverlay
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -18,6 +21,7 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.hypot
 
 /** Own the thumbnails and drag gesture for one management dialog, retaining the same thumbnail views across moves. */
 internal class GalleryRows(
@@ -25,10 +29,12 @@ internal class GalleryRows(
     private val scroll: ScrollView,
     private val body: LinearLayout,
     private var collection: ImageCollection,
-    private val select: (Int) -> Unit,
-    private val remove: (Int) -> Unit,
+    private val select: (ImageCollection, Int) -> Unit,
+    private val remove: (ImageCollection, Int) -> Unit,
     private val move: (ImageCollection, Int, Int) -> Boolean,
 ) {
+    private val main = Handler(Looper.getMainLooper())
+    private var pendingHold: Runnable? = null
     private val rows = mutableListOf<LinearLayout>()
     private val modes = mutableListOf<(Boolean) -> Unit>()
     private val thumbs = mutableListOf<ImageView>()
@@ -44,31 +50,75 @@ internal class GalleryRows(
     private val easing = android.view.animation.DecelerateInterpolator(1.5f)
     private val autoScroll = Runnable { track() }
 
-    /** Allow scrolling in either mode. Only the handle captures touch while sorting. */
-    fun attach(onSorting: () -> Unit) {
-        val hint =
+    private var active = false
+    private lateinit var hint: TextView
+    private var onModeChange: (Boolean) -> Unit = {}
+
+    /** Enter once without triggering selection or deletion on release. */
+    private fun beginSorting(): Boolean {
+        if (active || closed.get() || collection.images.size < 2) return false
+        active = true
+        hint.setText(R.string.sort_images)
+        modes.forEach { it(true) }
+        onModeChange(true)
+        return true
+    }
+
+    /** Restore normal controls without closing the dialog, including after an accessible move. */
+    private fun endSorting() {
+        if (!active || closed.get()) return
+        active = false
+        hint.setText(R.string.sort_hint)
+        modes.forEach { it(false) }
+        onModeChange(false)
+    }
+
+    /** Return to normal mode when Done is pressed during an accessibility-initiated sort. */
+    fun exitSorting(): Boolean {
+        if (!active) return false
+        finishDrag(false)
+        endSorting()
+        return true
+    }
+
+    /** Keep normal scrolling and let the full card capture touch once sorting begins. */
+    fun attach(onModeChange: (Boolean) -> Unit) {
+        this.onModeChange = onModeChange
+        hint =
             TextView(host).apply {
                 setText(R.string.sort_hint)
                 gravity = android.view.Gravity.CENTER
                 visibility = if (collection.images.size > 1) View.VISIBLE else View.GONE
             }
         body.addView(hint, -1, host.dp(48))
-        var active = false
-
-        /** Enter once without triggering selection or deletion on release. */
-        fun beginSorting(): Boolean {
-            if (active || collection.images.size < 2) return false
-            active = true
-            hint.setText(R.string.sort_images)
-            modes.forEach { it(true) }
-            onSorting()
-            return true
-        }
+        body.clipChildren = false
+        body.clipToPadding = false
         collection.images.forEachIndexed { i, image ->
-            val row = LinearLayout(host).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+            val row =
+                object : LinearLayout(host) {
+                    /** Own the whole gesture, except a tap on the normal-mode remove button. */
+                    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                            val trash = getChildAt(2)
+                            removeGesture = !active && trash.visibility == View.VISIBLE && event.x >= trash.left && event.x < trash.right
+                        }
+                        if (removeGesture) return super.dispatchTouchEvent(event)
+                        return touchCard(this, event)
+                    }
+
+                    private var removeGesture = false
+                }.apply {
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(host.dp(8), 0, host.dp(4), 0)
+                    setOnClickListener { if (!active) select(collection, rows.indexOf(this)) }
+                    isLongClickable = collection.images.size > 1
+                }
             rows.add(row)
             destinations[row] = i
-            body.addView(row, -1, host.dp(64))
+            body.addView(
+                row,
+                LinearLayout.LayoutParams(-1, host.dp(64)).apply { bottomMargin = host.dp(8) },
+            )
             val thumb =
                 ImageView(host).apply {
                     scaleType = ImageView.ScaleType.FIT_CENTER
@@ -92,7 +142,7 @@ internal class GalleryRows(
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     setBackgroundColor(Color.TRANSPARENT)
                     setTextColor(0xFF183D33.toInt())
-                    setOnClickListener { select(rows.indexOf(row)) }
+                    setOnClickListener { if (!active) select(collection, rows.indexOf(row)) }
                 }
             row.addView(label, LinearLayout.LayoutParams(0, host.dp(60), 1f))
             val trash =
@@ -100,7 +150,7 @@ internal class GalleryRows(
                     setImageResource(R.drawable.ic_delete)
                     setColorFilter(0xFF9D3D39.toInt())
                     setBackgroundColor(Color.TRANSPARENT)
-                    setOnClickListener { remove(rows.indexOf(row)) }
+                    setOnClickListener { if (!active) remove(collection, rows.indexOf(row)) }
                 }
             val handle = dragHandle(row)
             renumber.add {
@@ -120,7 +170,7 @@ internal class GalleryRows(
                 label.isEnabled = !enabled
                 thumb.isEnabled = !enabled
             }
-            thumb.setOnClickListener { if (!active) select(rows.indexOf(row)) }
+            thumb.setOnClickListener { if (!active) select(collection, rows.indexOf(row)) }
             if (collection.images.size > 1) {
                 row.setOnLongClickListener { beginSorting() }
                 thumb.setOnLongClickListener { beginSorting() }
@@ -130,7 +180,7 @@ internal class GalleryRows(
             modes.add(::showMode)
         }
         renumber.forEach { it() }
-        rows[collection.editIndex].setBackgroundColor(0xFFE6F1ED.toInt())
+        rows.forEach { styleCard(it) }
     }
 
     /** One bounded decode per row. A dismissed dialog never receives or retains a late bitmap. */
@@ -152,7 +202,6 @@ internal class GalleryRows(
     }
 
     /** Expose discrete accessibility moves as alternatives to dragging. */
-    @SuppressLint("ClickableViewAccessibility")
     private fun dragHandle(row: LinearLayout) =
         ImageButton(host).apply {
             setBackgroundColor(Color.TRANSPARENT)
@@ -210,50 +259,128 @@ internal class GalleryRows(
                             }
                         if (source >= 0 || !commitMove(index, to)) return false
                         settle(row)
+                        endSorting()
                         return true
                     }
                 }
-            setOnTouchListener { _, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        if (closed.get() || source >= 0 || row.height == 0) return@setOnTouchListener false
-                        scroll.requestDisallowInterceptTouchEvent(true)
-                        source = rows.indexOf(row)
-                        target = source
-                        row.animate().cancel()
-                        scroll.getLocationOnScreen(location)
-                        pointerY = event.rawY - location[1]
-                        grabOffset = pointerY + scroll.scrollY - row.y
-                        row.setBackgroundColor(0xFFF3FFF9.toInt())
-                        row.elevation = host.dp(8).toFloat()
-                        row
-                            .animate()
-                            .scaleX(1.025f)
-                            .scaleY(1.025f)
-                            .setDuration(110)
-                            .setInterpolator(easing)
-                            .start()
-                    }
-
-                    MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
-                        if (rows.getOrNull(source) === row) {
-                            scroll.getLocationOnScreen(location)
-                            pointerY = event.rawY - location[1]
-                            track()
-                            if (event.actionMasked == MotionEvent.ACTION_UP) finishDrag(true)
-                        }
-                    }
-
-                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
-                        finishDrag(false)
-                    }
-                }
-                true
-            }
         }
 
-    /** Resolve positions against fixed slots, independent of animated sibling coordinates. */
-    private fun slotY(index: Int): Float = (body.getChildAt(1).top + index * rows.first().height).toFloat()
+    /** Draw a visible outline, with stronger feedback for the edited or lifted card. */
+    private fun styleCard(
+        row: LinearLayout,
+        lifted: Boolean = false,
+    ) {
+        val selected = rows.indexOf(row) == collection.editIndex
+        row.background =
+            GradientDrawable().apply {
+                cornerRadius = host.dp(12).toFloat()
+                setColor(
+                    if (lifted) {
+                        0xFFF3FFF9.toInt()
+                    } else if (selected) {
+                        0xFFE6F1ED.toInt()
+                    } else {
+                        Color.WHITE
+                    },
+                )
+                setStroke(host.dp(1), if (lifted || selected) 0xFF73A592.toInt() else 0xFFCCDAD1.toInt())
+            }
+    }
+
+    private var pressX = 0f
+    private var pressY = 0f
+    private var tapCandidate = false
+
+    /** Cancel the pending hold so moving, scrolling or dismissing cannot lift a stale card. */
+    private fun cancelHold() {
+        pendingHold?.let(main::removeCallbacks)
+        pendingHold = null
+    }
+
+    /** Retain the same pointer stream when a long press transitions into an active drag. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun touchCard(
+        row: LinearLayout,
+        event: MotionEvent,
+    ): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                cancelHold()
+                pressX = event.rawX
+                pressY = event.rawY
+                tapCandidate = true
+                if (active) {
+                    startDrag(row, pressY)
+                } else if (collection.images.size > 1) {
+                    val hold =
+                        Runnable {
+                            pendingHold = null
+                            if (!closed.get() && tapCandidate && beginSorting()) {
+                                row.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                startDrag(row, pressY)
+                            }
+                        }
+                    pendingHold = hold
+                    main.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
+                }
+            }
+
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                if (rows.getOrNull(source) === row) {
+                    scroll.getLocationOnScreen(location)
+                    pointerY = event.rawY - location[1]
+                    track()
+                    if (event.actionMasked == MotionEvent.ACTION_UP) finishDrag(true)
+                } else {
+                    if (hypot(event.rawX - pressX, event.rawY - pressY) > ViewConfiguration.get(host).scaledTouchSlop) {
+                        tapCandidate = false
+                        cancelHold()
+                    }
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        cancelHold()
+                        if (tapCandidate && !active) row.performClick()
+                    }
+                }
+            }
+
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                tapCandidate = false
+                cancelHold()
+                finishDrag(false)
+            }
+        }
+        return true
+    }
+
+    /** Lift the existing card under the pointer and preserve the point at which it was grabbed. */
+    private fun startDrag(
+        row: LinearLayout,
+        rawY: Float,
+    ) {
+        if (closed.get() || source >= 0 || row.height == 0) return
+        scroll.requestDisallowInterceptTouchEvent(true)
+        source = rows.indexOf(row)
+        target = source
+        row.animate().cancel()
+        scroll.getLocationOnScreen(location)
+        pointerY = rawY - location[1]
+        grabOffset = pointerY + scroll.scrollY - row.y
+        styleCard(row, lifted = true)
+        row.elevation = host.dp(8).toFloat()
+        row
+            .animate()
+            .scaleX(1.025f)
+            .scaleY(1.025f)
+            .setDuration(110)
+            .setInterpolator(easing)
+            .start()
+    }
+
+    /** Resolve positions against fixed slots, including the margin between cards. */
+    private fun pitch(): Int = rows.first().height + (rows.first().layoutParams as LinearLayout.LayoutParams).bottomMargin
+
+    /** A slot is independent of any animation or current visual position. */
+    private fun slotY(index: Int): Float = (body.getChildAt(1).top + index * pitch()).toFloat()
 
     /** Keep the original grip under the pointer as the viewport scrolls. Only siblings ease into place. */
     private fun track() {
@@ -271,7 +398,7 @@ internal class GalleryRows(
             scroll.postOnAnimation(autoScroll)
         }
         row.y = (pointerY + scroll.scrollY - grabOffset).coerceIn(slotY(0), slotY(rows.lastIndex))
-        val next = dragSlot((row.y - slotY(0)) / row.height, target, rows.lastIndex)
+        val next = dragSlot((row.y - slotY(0)) / pitch(), target, rows.lastIndex)
         if (next == target) return
         rows.forEachIndexed { index, sibling ->
             val slot = displacedSlot(index, source, next)
@@ -299,7 +426,7 @@ internal class GalleryRows(
             .setInterpolator(easing)
             .withEndAction {
                 row.elevation = 0f
-                row.setBackgroundColor(if (rows.indexOf(row) == collection.editIndex) 0xFFE6F1ED.toInt() else Color.TRANSPARENT)
+                styleCard(row)
             }.start()
     }
 
@@ -335,11 +462,13 @@ internal class GalleryRows(
         if (commit) commitMove(from, target)
         target = -1
         settle(row)
+        endSorting()
     }
 
     /** Drop image references and pending work on every exit path. */
     fun close() {
         if (!closed.compareAndSet(false, true)) return
+        cancelHold()
         finishDrag(false)
         rows.forEach { it.animate().cancel() }
         worker.shutdownNow()
