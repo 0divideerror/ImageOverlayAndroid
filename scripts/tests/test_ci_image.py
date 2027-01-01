@@ -1,0 +1,43 @@
+"""Check system-image placement without real mounts or SDK files."""
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "prepare_ci_image.sh"
+
+
+class ImageStorageTests(unittest.TestCase):
+    """Ensure cache restore can fall back to disk on constrained runners."""
+
+    def prepare(self, gib, existing=False, mount_status=0):
+        """Run only the selection logic with a mock privileged command."""
+        with tempfile.TemporaryDirectory() as sdk:
+            target = Path(sdk) / "system-images/android-35/google_apis"
+            if existing:
+                target.mkdir(parents=True)
+                (target / "installed").touch()
+            result = subprocess.run(["bash", "-c", """
+                source "$1"
+                sudo() { echo "mount request: $*"; return "$status"; }
+                status=$4
+                prepare_image "$2" "$3"
+            """, "test", str(SCRIPT), sdk, str(gib * 1024 * 1024), str(mount_status)],
+                check=True, capture_output=True, text=True)
+            if existing:
+                self.assertTrue((target / "installed").exists())
+            return result.stdout
+
+    def test_low_memory_keeps_disk(self):
+        self.assertNotIn("mount request", self.prepare(8))
+
+    def test_existing_sdk_directory_is_never_hidden(self):
+        self.assertNotIn("mount request", self.prepare(16, existing=True))
+
+    def test_memory_filesystem_is_capped_and_scoped_to_the_image(self):
+        log = self.prepare(16)
+        self.assertIn("size=8G,nodev,nosuid", log)
+        self.assertIn("/system-images/android-35/google_apis", log)
+
+    def test_unavailable_mount_leaves_a_usable_disk_path(self):
+        self.assertIn("Using disk:", self.prepare(16, mount_status=1))

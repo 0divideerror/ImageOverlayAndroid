@@ -213,6 +213,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: ${{ steps.version.outputs.gradle }}
+          # Only the unsigned UI build uses PR-scoped cache writes.
+          cache-read-only: false
       - name: Build the preview and AndroidX APKs in parallel with lint and release
         run: |
           if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]]; then
@@ -221,7 +223,7 @@ jobs:
           if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           fi
-          gradle --no-daemon -PuiDriver :app:assembleDebug :ui-driver:assembleDebug :ui-driver:assembleDebugAndroidTest
+          gradle --no-daemon --build-cache --parallel -PuiDriver :app:assembleDebug :ui-driver:assembleDebug :ui-driver:assembleDebugAndroidTest
       - name: Audit preview APK
         run: |
           analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
@@ -283,11 +285,19 @@ jobs:
           fi
           python3 -m venv "$RUNNER_TEMP/demo-venv"
           "$RUNNER_TEMP/demo-venv/bin/pip" install -r requirements.txt
+      - name: Prepare system image storage
+        env:
+          CI_RUNNER_KIND: ${{ runner.environment }}
+        run: bash scripts/prepare_ci_image.sh
       - name: Boot clean emulator
         id: boot
         uses: ./.github/actions/android-emulator
         with:
           seed-snapshot: ${{ github.ref == 'refs/heads/main' && (matrix.shard == 'editor' || matrix.shard == 'collection') && 'true' || 'false' }}
+      - name: Report image storage and device readiness
+        run: |
+          df -h "$ANDROID_HOME/system-images/android-35/google_apis"
+          du -sh "$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
       - name: Wait for this run's audited preview and driver
         timeout-minutes: 10
         env:
