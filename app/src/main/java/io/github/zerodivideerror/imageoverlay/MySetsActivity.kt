@@ -1,8 +1,6 @@
 package io.github.zerodivideerror.imageoverlay
 
-import android.app.Activity
 import android.app.AlertDialog
-import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -36,7 +34,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-class MySetsActivity : Activity() {
+class MySetsActivity : ThemedActivity() {
     companion object {
         const val REQUEST = 102
         const val EXTRA_EDIT_REVISION = "editRevision"
@@ -54,16 +52,16 @@ class MySetsActivity : Activity() {
     private var saving = false
     private val thumbnailWorker = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue())
     private val saveWorker = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue())
-    private val ink = 0xFF162B25.toInt()
-    private val muted = 0xFF52645D.toInt()
-    private val green = 0xFF335E55.toInt()
-    private val outline = 0xFFD6DFD8.toInt()
-    private val bg = 0xFFF6F7F3.toInt()
-
-    /** Apply the app locale before resolving saved-set screen resources. */
-    override fun attachBaseContext(base: Context) {
-        super.attachBaseContext(AppLanguage.localized(base))
-    }
+    private val ink: Int
+        get() = palette.ink
+    private val muted: Int
+        get() = palette.muted
+    private val green: Int
+        get() = palette.accent
+    private val outline: Int
+        get() = palette.outline
+    private val bg: Int
+        get() = palette.background
 
     /** Build the searchable saved-set screen and restore the search query after recreation. */
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,9 +96,10 @@ class MySetsActivity : Activity() {
                 textSize = 16f
                 setTextColor(ink)
                 setHintTextColor(muted)
-                background = rounded(Color.WHITE, outline, 12)
+                background = rounded(palette.card, outline, 12)
                 setPadding(dp(14), 0, dp(14), 0)
                 setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
+                compoundDrawableTintList = android.content.res.ColorStateList.valueOf(green)
                 compoundDrawablePadding = dp(10)
                 setText(savedInstanceState?.getString("search").orEmpty())
             }
@@ -110,7 +109,7 @@ class MySetsActivity : Activity() {
                 setText(R.string.save_current_set)
                 isAllCaps = false
                 textSize = 15f
-                setTextColor(Color.WHITE)
+                setTextColor(palette.onAccent)
                 background = rounded(green, green, 12)
                 setOnClickListener { nameDialog(null) }
             }
@@ -196,7 +195,11 @@ class MySetsActivity : Activity() {
         empty.setText(if (all.isEmpty()) R.string.no_sets else R.string.no_search_results)
         save.setText(if (saving) R.string.saving_set else R.string.save_current_set)
         save.isEnabled = canSave()
-        save.alpha = if (save.isEnabled) 1f else .45f
+        save.alpha = if (save.isEnabled || palette.highContrast) 1f else .45f
+        if (palette.highContrast) {
+            (save.background as? GradientDrawable)?.setColor(if (save.isEnabled) green else palette.surface)
+            save.setTextColor(if (save.isEnabled) palette.onAccent else palette.disabled)
+        }
     }
 
     /** Create a themed text label with optional bold emphasis. */
@@ -277,7 +280,7 @@ class MySetsActivity : Activity() {
             val set = getItem(position)
             return LinearLayout(this@MySetsActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                background = rounded(Color.WHITE, outline, 14)
+                background = rounded(palette.card, outline, 14)
                 setPadding(dp(14), dp(12), dp(14), dp(10))
                 // Keep the rename control separate from the preview's accessibility target.
                 val titleRow =
@@ -352,10 +355,11 @@ class MySetsActivity : Activity() {
                     icon(R.drawable.ic_update, getString(R.string.update_set_action, set.name), green) { confirmUpdate(set) }.apply {
                         isEnabled =
                             canSave()
-                        ; alpha = if (isEnabled) 1f else .4f
+                        ; alpha = if (isEnabled || palette.highContrast) 1f else .4f
+                        if (palette.highContrast && !isEnabled) setColorFilter(palette.disabled)
                     }
                 val delete =
-                    icon(R.drawable.ic_delete, getString(R.string.delete_set_action, set.name), 0xFF9D3D39.toInt()) { confirmDelete(set) }
+                    icon(R.drawable.ic_delete, getString(R.string.delete_set_action, set.name), palette.danger) { confirmDelete(set) }
                 for (action in listOf(update, delete)) {
                     actions.addView(
                         action,
@@ -399,7 +403,7 @@ class MySetsActivity : Activity() {
             }
         val validation =
             label("", 14).apply {
-                setTextColor(0xFF9D3D39.toInt())
+                setTextColor(palette.danger)
                 visibility = View.GONE
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }
@@ -654,7 +658,7 @@ class MySetsActivity : Activity() {
                             target.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
                         }.onFailure {
                             status.setText(if (it is OutOfMemoryError) R.string.preview_memory_error else R.string.set_image_unavailable)
-                            status.setTextColor(0xFF9D3D39.toInt())
+                            status.setTextColor(palette.danger)
                         }
                 }
             }

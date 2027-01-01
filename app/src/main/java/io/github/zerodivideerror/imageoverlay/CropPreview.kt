@@ -16,6 +16,7 @@ import kotlin.math.min
 class CropPreview(
     context: Context,
 ) : View(context) {
+    private val palette = AppTheme.palette(context)
     var navigationEnabled = false
     var onNavigate: (Int) -> Unit = {}
     var onRemove: () -> Unit = {}
@@ -176,7 +177,7 @@ class CropPreview(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (!layoutImage()) {
-            paint.color = 0xFF335E55.toInt()
+            paint.color = palette.accent
             paint.textAlign = Paint.Align.CENTER
             paint.textSize = dp(15).toFloat()
             paint.style = Paint.Style.FILL
@@ -215,7 +216,7 @@ class CropPreview(
         canvas.drawRect(image.left, frame.top, frame.left, frame.bottom, paint)
         canvas.drawRect(frame.right, frame.top, image.right, frame.bottom, paint)
         // Show the current opacity within the retained rectangle against the preview background.
-        paint.color = 0xFFE5EAE5.toInt()
+        paint.color = palette.preview
         paint.alpha = ((1f - opacity) * 255).toInt()
         canvas.drawRect(frame, paint)
         paint.alpha = 255

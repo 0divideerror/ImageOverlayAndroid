@@ -1,7 +1,5 @@
 package io.github.zerodivideerror.imageoverlay
 
-import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -18,15 +16,13 @@ import android.widget.TextView
 import java.io.IOException
 
 /** Presents offline app information and explicit links to update checks and the official website. */
-class AboutActivity : Activity() {
-    private val bg = 0xFFF6F7F3.toInt()
-    private val ink = 0xFF162B25.toInt()
-    private val green = 0xFF335E55.toInt()
-
-    /** Resolve the same persisted language as the editor before loading localized text. */
-    override fun attachBaseContext(base: Context) {
-        super.attachBaseContext(AppLanguage.localized(base))
-    }
+class AboutActivity : ThemedActivity() {
+    private val bg: Int
+        get() = palette.background
+    private val ink: Int
+        get() = palette.ink
+    private val green: Int
+        get() = palette.accent
 
     /** Build a read-only, scrollable information screen with a fixed back button. */
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,7 +51,8 @@ class AboutActivity : Activity() {
                 setColorFilter(green)
                 background =
                     GradientDrawable().apply {
-                        setColor(0xFFE4EBE4.toInt())
+                        setColor(palette.surface)
+                        if (palette.highContrast) setStroke(dp(1), palette.outline)
                         cornerRadius = dp(12).toFloat()
                     }
                 setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -109,7 +106,8 @@ class AboutActivity : Activity() {
                 minHeight = dp(48)
                 background =
                     GradientDrawable().apply {
-                        setColor(0xFFE4EBE4.toInt())
+                        setColor(palette.surface)
+                        if (palette.highContrast) setStroke(dp(1), palette.outline)
                         cornerRadius = dp(12).toFloat()
                     }
                 setOnClickListener { onClick() }
@@ -134,7 +132,7 @@ class AboutActivity : Activity() {
         selectable: Boolean = false,
     ) {
         parent.addView(
-            View(this).apply { setBackgroundColor(0xFFD6DFD8.toInt()) },
+            View(this).apply { setBackgroundColor(palette.outline) },
             LinearLayout.LayoutParams(-1, dp(1)).apply {
                 topMargin = dp(20)
                 bottomMargin = dp(14)
