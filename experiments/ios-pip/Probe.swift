@@ -23,8 +23,19 @@ final class VideoView: UIView {
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }
 
+/// Use a separate backing layer to keep player and sample results independent.
+final class StillView: UIView {
+    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
+    var display: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
+}
+
 /// Store observable delegate events so CI can distinguish an actual PiP start from a compiled-only result.
-final class ProbeController: UIViewController, AVPictureInPictureControllerDelegate {
+final class ProbeController: UIViewController, AVPictureInPictureControllerDelegate, AVPictureInPictureSampleBufferPlaybackDelegate {
+    private let still = StillView()
+    private var direct = !ProcessInfo.processInfo.arguments.contains("--movie")
+    private var paused = false
+    private var page = 1
+    private let switcher = UIButton(type: .system)
     private let video = VideoView()
     private let status = UILabel()
     private var button: UIButton!
@@ -43,7 +54,10 @@ final class ProbeController: UIViewController, AVPictureInPictureControllerDeleg
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         let title = UILabel()
-        title.text = "Reference image PiP — experiment"
+        title.text = direct ? "Static sample • PiP" : "Looping MP4 • PiP"
+        switcher.setTitle(direct ? "Test MP4" : "Test static sample", for: .normal)
+        switcher.addTarget(self, action: #selector(changeMode), for: .touchUpInside)
+        let surface: UIView = direct ? still : video
         title.font = .preferredFont(forTextStyle: .title2)
         title.numberOfLines = 0
         status.numberOfLines = 0
@@ -63,7 +77,7 @@ final class ProbeController: UIViewController, AVPictureInPictureControllerDeleg
         let pages = UIStackView(arrangedSubviews: [first, second])
         pages.axis = .horizontal
         pages.distribution = .fillEqually
-        let stack = UIStackView(arrangedSubviews: [title, video, pages, button, status])
+        let stack = UIStackView(arrangedSubviews: [title, surface, pages, button, switcher, status])
         stack.axis = .vertical
         stack.spacing = 16
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -73,9 +87,15 @@ final class ProbeController: UIViewController, AVPictureInPictureControllerDeleg
             stack.topAnchor.constraint(equalTo: safe.topAnchor, constant: 20),
             stack.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
             stack.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
-            video.heightAnchor.constraint(equalTo: video.widthAnchor, multiplier: 0.5625)
+            surface.heightAnchor.constraint(equalTo: surface.widthAnchor, multiplier: 0.5625)
         ])
         record("app-launched")
+        record(direct ? "mode-sample" : "mode-movie")
+        if direct {
+            configure(nil)
+            return
+        }
+        switcher.isEnabled = false
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("reference-pip-fixture.mp4")
         fixture = url
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -89,12 +109,35 @@ final class ProbeController: UIViewController, AVPictureInPictureControllerDeleg
     }
 
     /// Load the two still frames as a real, looping video using only public AVKit APIs.
-    private func configure(_ url: URL) {
+    private func configure(_ url: URL?) {
+        switcher.isEnabled = true
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
             record("audio-session-error: \(error.localizedDescription)")
+        }
+        guard let url = url else {
+            still.display.videoGravity = .resizeAspect
+            frameObservation = still.display.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+                guard layer.isReadyForDisplay else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self = self, !self.displayedFrame else { return }
+                    self.displayedFrame = true
+                    self.record("fixture-frame-ready")
+                    self.refreshAvailability()
+                }
+            }
+            show(1)
+            guard AVPictureInPictureController.isPictureInPictureSupported() else {
+                record("pip-unsupported")
+                return
+            }
+            let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: still.display, playbackDelegate: self)
+            let controller = AVPictureInPictureController(contentSource: source)
+            controller.requiresLinearPlayback = true
+            monitor(controller)
+            return
         }
         let queue = AVQueuePlayer()
         player = queue
@@ -115,6 +158,11 @@ final class ProbeController: UIViewController, AVPictureInPictureControllerDeleg
               let controller = AVPictureInPictureController(playerLayer: video.playerLayer) else {
             record("pip-unsupported"); return
         }
+        monitor(controller)
+    }
+
+    /// Observe AVKit availability separately from the first rendered frame.
+    private func monitor(_ controller: AVPictureInPictureController) {
         pip = controller
         controller.delegate = self
         controller.canStartPictureInPictureAutomaticallyFromInline = true
@@ -130,8 +178,8 @@ final class ProbeController: UIViewController, AVPictureInPictureControllerDeleg
     /// Enable only when the system reports a real PiP-capable presentation.
     private func refreshAvailability() {
         guard let pip = pip else { return }
-        button.isEnabled = pip.isPictureInPicturePossible || pip.isPictureInPictureActive
-        if pip.isPictureInPicturePossible {
+        button.isEnabled = (pip.isPictureInPicturePossible && (!direct || displayedFrame)) || pip.isPictureInPictureActive
+        if pip.isPictureInPicturePossible && (!direct || displayedFrame) {
             record("pip-possible")
             if probing && !requested { togglePiP() }
         }
@@ -142,23 +190,83 @@ final class ProbeController: UIViewController, AVPictureInPictureControllerDeleg
         guard let pip = pip else { return }
         if pip.isPictureInPictureActive { pip.stopPictureInPicture(); return }
         guard pip.isPictureInPicturePossible else { return }
+        switcher.isEnabled = false
         requested = true
         record("pip-start-requested")
         pip.startPictureInPicture()
     }
 
+    /// Recreate the probe only after PiP stops to release the previous media source.
+    @objc private func changeMode() {
+        guard pip?.isPictureInPictureActive != true else { return }
+        player?.pause()
+        let next = ProbeController()
+        next.direct = !direct
+        view.window?.rootViewController = next
+    }
+
+    /// Submit one immediate frame per selection, without a timer or a temporary movie.
+    private func show(_ number: Int) {
+        do {
+            let pixels = try FixtureMovie.frame(page: number, width: 640, height: 360)
+            var format: CMVideoFormatDescription?
+            let result = CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault,
+                imageBuffer: pixels, formatDescriptionOut: &format)
+            guard result == noErr, let format = format else { record("format-error \(result)"); return }
+            var timing = CMSampleTimingInfo(duration: .invalid,
+                presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()), decodeTimeStamp: .invalid)
+            var sample: CMSampleBuffer?
+            let code = CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault,
+                imageBuffer: pixels, formatDescription: format, sampleTiming: &timing, sampleBufferOut: &sample)
+            guard code == noErr, let sample = sample else { record("sample-error \(code)"); return }
+            sample.sampleAttachments[0].displayImmediately = true
+            still.display.enqueue(sample)
+            page = number
+            record("sample-enqueued-\(number)")
+        } catch { record("sample-error \(error)") }
+    }
+
+    /// A static live source has no seekable timeline.
+    func pictureInPictureControllerTimeRangeForPlayback(_ controller: AVPictureInPictureController) -> CMTimeRange {
+        CMTimeRange(start: .zero, duration: .positiveInfinity)
+    }
+
+    /// Reflect system playback controls without advancing the selected page.
+    func pictureInPictureControllerIsPlaybackPaused(_ controller: AVPictureInPictureController) -> Bool { paused }
+
+    /// Resubmit the current page when resuming playback.
+    func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) {
+        paused = !playing
+        if playing { show(page) }
+        controller.invalidatePlaybackState()
+    }
+
+    /// Record the requested size to distinguish transitions from actual visual evidence.
+    func pictureInPictureController(_ controller: AVPictureInPictureController, didTransitionToRenderSize size: CMVideoDimensions) {
+        record("render-size \(size.width)x\(size.height)")
+        if size.width > 0 && !paused { show(page) }
+    }
+
+    /// Finish unsupported skips immediately.
+    func pictureInPictureController(_ controller: AVPictureInPictureController, skipByInterval interval: CMTime,
+                                    completionHandler: @escaping () -> Void) {
+        completionHandler()
+    }
+
     /// Seek to the corresponding still-image segment in the video.
-    @objc private func pageOne() { player?.seek(to: .zero) }
-    @objc private func pageTwo() { player?.seek(to: CMTime(seconds: 15, preferredTimescale: 600)) }
+    @objc private func pageOne() { if direct { show(1) } else { player?.seek(to: .zero) } }
+    @objc private func pageTwo() { if direct { show(2) } else { player?.seek(to: CMTime(seconds: 15, preferredTimescale: 600)) } }
 
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
         record("pip-did-start")
         button.setTitle("Stop Picture in Picture", for: .normal)
     }
     func pictureInPictureController(_ controller: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
+        switcher.isEnabled = true
         record("pip-start-failed: \(error.localizedDescription)")
     }
     func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
+        switcher.isEnabled = true
         record("pip-did-stop")
         button.setTitle("Start Picture in Picture", for: .normal)
     }
@@ -166,7 +274,7 @@ final class ProbeController: UIViewController, AVPictureInPictureControllerDeleg
     /// Write local evidence only; no network, user images, credentials or personal information.
     private func record(_ event: String) {
         events.append(event)
-        status.text = event
+        status.text = events.suffix(5).joined(separator: "\n")
         let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("pip-probe.json")
         if let data = try? JSONEncoder().encode(events) { try? data.write(to: url, options: .atomic) }
@@ -222,7 +330,7 @@ enum FixtureMovie {
     }
 
     /// Draw clear page numbers and distinct reference rows so screenshots reveal which page is displayed.
-    private static func frame(page: Int, width: Int, height: Int) throws -> CVPixelBuffer {
+    static func frame(page: Int, width: Int, height: Int) throws -> CVPixelBuffer {
         var pixelBuffer: CVPixelBuffer?
         let result = CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
             [kCVPixelBufferCGImageCompatibilityKey as String: true, kCVPixelBufferCGBitmapContextCompatibilityKey as String: true] as CFDictionary, &pixelBuffer)
