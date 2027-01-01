@@ -9,6 +9,8 @@ import sys
 import time
 import traceback
 import xml.etree.ElementTree as ET
+
+import ui_session
 from pathlib import Path
 
 # Use the same synthetic fixtures and persisted-state decoder as the optional
@@ -72,6 +74,8 @@ def hierarchy():
     path = "/sdcard/extra-regression.xml"
     try:
         def dump():
+            if ui_session.active():
+                return ui_session.request("snapshot")["xml"]
             return command(f"rm -f {path} && uiautomator dump {path} >/dev/null && cat {path}")
         root = ET.fromstring(measured("hierarchy", dump))
         return root if root.tag == "hierarchy" and next(root.iter("node"), None) is not None else None
@@ -127,10 +131,19 @@ def find(label, *, prefix=False, enabled=None, scroll=None, package=None, dialog
     previous_labels = None
     alternate = False
     for _ in range(12 if scroll else 8):
+        if ui_session.active():
+            coords = measured("hierarchy", lambda: ui_session.find(
+                "label", label, timeout=400 if scroll else 1200, prefix=prefix,
+                enabled=enabled, package=package, dialog=dialog))
+            if coords:
+                return coords
+            if not scroll:
+                continue
         root = hierarchy()
         if root is not None:
             matches = []
-            for node in root.iter("node"):
+            # A multi-window snapshot is only for scroll geometry, never a selector result.
+            for node in (() if ui_session.active() else root.iter("node")):
                 values = (node.get("text", ""), node.get("content-desc", ""))
                 if dialog:
                     # Android AlertDialog renders button text in uppercase on some themes.
@@ -184,6 +197,10 @@ def cancel_picker():
     """Wait for a real interactive DocumentsUI hierarchy before sending Back."""
     wait_state("document picker opened", lambda s: "documentsui" in s["foreground"].lower())
     for _ in range(20):
+        if ui_session.active():
+            if ui_session.picker_ready():
+                break
+            continue
         root = hierarchy()
         if root is not None and any("documentsui" in n.get("package", "").lower()
                                     and n.get("clickable") == "true"

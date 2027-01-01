@@ -203,9 +203,41 @@ jobs:
       - name: Cleanup signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/imageoverlay.jks"
+  ui-driver:
+    needs: ci-plan
+    if: needs.ci-plan.outputs.adb == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - id: version
+        run: echo "gradle=$(cat gradle-version.txt)" >> "$GITHUB_OUTPUT"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.version.outputs.gradle }}
+      - name: Build isolated AndroidX driver in parallel with the app
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36"
+          fi
+          gradle --no-daemon -PuiDriver :ui-driver:assembleDebug :ui-driver:assembleDebugAndroidTest
+          mkdir driver
+          cp ui-driver/build/outputs/apk/debug/ui-driver-debug.apk driver/
+          cp ui-driver/build/outputs/apk/androidTest/debug/ui-driver-debug-androidTest.apk driver/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-driver
+          path: driver/*.apk
+          if-no-files-found: error
+
   adb-shards:
     name: adb-shard / ${{ matrix.shard }}
-    needs: [ci-plan, build]
+    needs: [ci-plan, build, ui-driver]
     if: needs.ci-plan.outputs.adb == 'true'
     strategy:
       fail-fast: false
@@ -222,6 +254,10 @@ jobs:
         with:
           name: ImageOverlay-debug
           path: ${{ runner.temp }}/apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-driver
+          path: ${{ runner.temp }}/driver
       - name: Cache Python package downloads
         uses: actions/cache@v4
         with:
@@ -244,7 +280,10 @@ jobs:
           seed-snapshot: ${{ matrix.shard == 'editor' && 'true' || 'false' }}
       - name: Install the verified build artifact
         id: install
-        run: adb install -g "$RUNNER_TEMP/apk/app-debug.apk"
+        run: |
+          adb install -g "$RUNNER_TEMP/apk/app-debug.apk"
+          adb install "$RUNNER_TEMP/driver/ui-driver-debug.apk"
+          adb install "$RUNNER_TEMP/driver/ui-driver-debug-androidTest.apk"
       - name: Run this ADB shard (no video)
         run: '"$RUNNER_TEMP/demo-venv/bin/python" -u scripts/adb_shards.py --shard "$ADB_SHARD"'
       - name: Collect ADB diagnostics
