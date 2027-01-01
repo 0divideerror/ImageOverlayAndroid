@@ -20,7 +20,7 @@ SHARDS = {
     },
     "saved-sets": {
         "legacy": ("saved-sets",),
-        "additional": ("about",),
+        "additional": ("about", "missing-set"),
     },
     "collection": {
         "legacy": ("multi-image",),

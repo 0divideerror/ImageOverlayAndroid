@@ -304,7 +304,7 @@ def about_regression():
 
 
 def saved_set_regressions():
-    """IMG-04/SET-01..08: restore exact fields, cancel mutations, reject invalid loads."""
+    """IMG-04/SET-01..08: restore exact fields and verify cancelled mutations."""
     seed("saved")
     find("Image selected")
     initial = state()
@@ -339,17 +339,6 @@ def saved_set_regressions():
     restored = state()
     assert restored["cuts"] == "" and restored["overlap"] == 0 and restored["crop"] == [0, 0, 0, 0]
 
-    seed("missing-set")
-    before = state()
-    click("My sets")
-    click("Preview Missing receipt.", prefix=True)
-    find("The original image was deleted or cannot be accessed. Check the image or update the set.")
-    find("Load", enabled=False, dialog=True)
-    click("Cancel", dialog=True)
-    find("Preview Missing receipt.", prefix=True)
-    after = state()
-    assert editing(after) == editing(before) and after["sets"] == before["sets"]
-
     seed("two-sets")
     before = state()
     click("My sets")
@@ -364,7 +353,22 @@ def saved_set_regressions():
     find("Preview Reference receipt.", prefix=True, scroll="up")
     after = state()
     assert after["sets"] == before["sets"] and after["sourceExists"]
-    print("PASS: saved set field restore and cancelled/invalid mutations")
+    print("PASS: saved set field restore and cancelled mutations")
+
+
+def missing_set_regression():
+    """Verify that a missing source disables loading without mutating the saved set."""
+    seed("missing-set")
+    before = state()
+    click("My sets")
+    click("Preview Missing receipt.", prefix=True)
+    find("The original image was deleted or cannot be accessed. Check the image or update the set.")
+    find("Load", enabled=False, dialog=True)
+    click("Cancel", dialog=True)
+    find("Preview Missing receipt.", prefix=True)
+    after = state()
+    assert editing(after) == editing(before) and after["sets"] == before["sets"]
+    print("PASS: missing saved source prevents load and leaves state intact")
 
 
 CASES = {
@@ -372,6 +376,7 @@ CASES = {
     "overlay": overlay_regressions,
     "about": about_regression,
     "saved-sets": saved_set_regressions,
+    "missing-set": missing_set_regression,
 }
 
 

@@ -54,7 +54,7 @@ PRは実際のテスト対象とbaseの差分を検査する。純文書・手�
 
 ### ADB回帰の個別実行・計測
 
-追加回帰は `python scripts/adb_additional_regression.py --list` でシナリオ名を表示できる。使い捨てエミュレータに検証済みのdebug APKをインストール後、`python scripts/adb_additional_regression.py --case about` のように個別再現できる。引数なしの直接実行は全4グループ。必須CIでは4シャードで全グループを実施し、失敗したグループの診断を残して後続グループも検証する。いずれかが失敗すればジョブは失敗する。
+追加回帰は `python scripts/adb_additional_regression.py --list` でシナリオ名を表示できる。使い捨てエミュレータに検証済みのdebug APKをインストール後、`python scripts/adb_additional_regression.py --case about` のように個別再現できる。引数なしの直接実行は全5グループ。必須CIでは4シャードで全グループを実施し、失敗したグループの診断を残して後続グループも検証する。いずれかが失敗すればジョブは失敗する。
 
 共有fixtureは独立した永続状態の検証を維持したまま追加回帰から直接呼び出し、必須CIではAndroidXで要素を直接検索する。スクロール操作は現在のScrollView領域内で行う（編集画面はcrop操作領域を避け、Aboutの余白外の固定座標は使わない）。失敗時のUI階層・スクリーンショット・foregroundを `adb-diagnostics/` へ保存する。従来回帰も区間別のADB呼び出し数・合計時間・階層取得数/時間を出力し、追加回帰はケース別のfixture・状態取得・階層取得時間を出力する。録画専用の冒頭/末尾待機だけをテストモードで省略し、実操作とassertionは維持する。
 
@@ -86,10 +86,12 @@ python scripts/adb_shards.py --shard editor
 |---|---|---|
 | editor | gesture-picker, input-safety, language | editor |
 | lifecycle | rotation, overlay-sync | overlay |
-| saved-sets | saved-sets | about |
+| saved-sets | saved-sets | about, missing-set |
 | collection | multi-image | saved-sets |
 
 ci-planの後、build（JVMテスト・Lint・リリース）、ui-driver（previewとテストAPK）、各シャードのエミュレータ準備を並列実行する。端末準備後に各シャードが同じrunの最新ui-driverジョブの成功を読み取り専用のActions APIで確認する。失敗・スキップ・待機上限超過時はインストールせずに失敗する。APKのダウンロードは同じrunに限定し、全シャードで同じ監査済みpreviewを使用する。ui-testはbuildとui-driverの両方の結果を確認する。各シャードは別Runner・別使い捨てAVDで同時実行し、同じAVD内の操作は直列にする。失敗したシャードが他のシャードをキャンセルしない。全ケースの割り当てが重複・欠損なしであることをホストテストで検証し、`adb-regression` はmatrix全体成功を要求、trusted mergeは個々の4シャードの成功も要求する。必須ゲート・タグ時の検証を維持する。
+
+Run 53063799417 では collection が最後に完了したため、独立した missing-set を saved-sets に移した。単体で従来の追加 saved-sets 全体を再現する場合は `--case saved-sets --case missing-set` を指定する。
 
 Run 53054225173 は追加 saved-sets の途中で失敗。計測した約567秒のうち約442秒をUI階層取得が占めた。これを基に仮配分し、各シャードで追加回帰を先に実施する。各ジョブのwall time・総runner時間・cache hit/missを記録し、遅いシャードを再分割する。5分未満を目標とするが、実エミュレータの全シャード成功と計測までは達成として扱わない。
 
