@@ -826,7 +826,10 @@ def multi_image_case():
     tap(int(geometry["x"])+int(geometry["width"])*.86,int(geometry["y"])+36+int(geometry["height"])-33)
     wait_prefs("joined page navigation",lambda p: p.get("collection","").split(";")[0].split("|")[3]=="1")
     shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
-    press("表示を終了")
+    # The floating image covers the center of the stop button after the drag above.
+    left,top,right,bottom = bounds("text","表示を終了",enabled=True)
+    tap(right-(right-left)//10,(top+bottom)//2)
+    bounds("text","オーバーレイ表示",enabled=True)
     tap_bounds(bounds("content-desc","画像を除外"))
     wait_prefs("current image removed, set retained",lambda p: p.get("uri")==uris[1] and p.get("savedSets")==saved["savedSets"])
     bounds("text","画像を選択しました")

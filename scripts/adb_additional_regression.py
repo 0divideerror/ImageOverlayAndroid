@@ -328,8 +328,11 @@ def open_my_sets():
         windows = command("dumpsys", "window")
         focus = next((line for line in windows.splitlines() if "mCurrentFocus=" in line), "")
         if PKG in focus and "MySetsActivity" in focus:
-            find("Search my sets")
-            return
+            previous = find("Search my sets")
+            # Window focus can precede the end of the activity slide animation.
+            time.sleep(.15)
+            if previous == find("Search my sets"):
+                return
         time.sleep(.1)
     raise AssertionError(f"My sets did not receive focus: {focus}")
 
