@@ -135,7 +135,13 @@ internal object AppTheme {
         context: Context,
         choice: ThemeChoice,
     ) {
-        if (choice != AppTheme.choice(context)) AppLanguage.preferences(context).edit().putString(KEY, choice.key).apply()
+        if (choice != AppTheme.choice(context)) {
+            AppLanguage
+                .preferences(context)
+                .edit()
+                .putString(KEY, choice.key)
+                .apply()
+        }
     }
 
     /** Re-evaluate the current UI mode whenever an activity is created. */

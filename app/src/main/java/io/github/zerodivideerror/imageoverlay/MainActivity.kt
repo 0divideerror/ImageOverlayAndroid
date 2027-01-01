@@ -234,7 +234,7 @@ class MainActivity : ThemedActivity() {
                     override fun performClick(): Boolean = super.performClick()
                 }.apply {
                     setImageResource(icon)
-                    setColorFilter(if (description == R.string.remove_image) palette.danger else green)
+                    // Preserve the two-tone glyph and its background over arbitrary source images.
                     setBackgroundColor(Color.TRANSPARENT)
                     contentDescription = getString(description)
                     setOnClickListener { click() }
@@ -1218,8 +1218,8 @@ class MainActivity : ThemedActivity() {
             previewImageNumber.text = getString(R.string.preview_image_number, collection.editIndex + 1, collection.images.size)
             previousImage.isEnabled = collection.editIndex > 0
             nextImage.isEnabled = collection.editIndex < collection.images.lastIndex
-            previousImage.alpha = if (previousImage.isEnabled || palette.highContrast) 1f else .18f
-            nextImage.alpha = if (nextImage.isEnabled || palette.highContrast) 1f else .18f
+            previousImage.alpha = if (previousImage.isEnabled) 1f else .18f
+            nextImage.alpha = if (nextImage.isEnabled) 1f else .18f
         }
         clearAll.visibility = if (multiple) View.VISIBLE else View.INVISIBLE
         addImages.isEnabled = (collection?.images?.size ?: 0) < ImageCollection.MAX_IMAGES
@@ -1227,11 +1227,7 @@ class MainActivity : ThemedActivity() {
         clearImage.isEnabled = state.uri != null
         clearImage.alpha = if (clearImage.isEnabled || palette.highContrast) 1f else .45f
         updateCropReset()
-        if (palette.highContrast) {
-            for (control in listOf(previousImage, nextImage, addImages)) {
-                control.setColorFilter(if (control.isEnabled) green else palette.disabled)
-            }
-        }
+        if (palette.highContrast) addImages.setColorFilter(if (addImages.isEnabled) green else palette.disabled)
         updateOverlayToggle()
     }
 
@@ -1296,13 +1292,11 @@ class MainActivity : ThemedActivity() {
         text = t
         isAllCaps = false
         textSize = 16f
+        val foreground = if (primary) palette.onAccent else green
         setTextColor(
             android.content.res.ColorStateList(
                 arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-                intArrayOf(
-                    if (palette.highContrast) palette.disabled else if (primary) palette.onAccent else green,
-                    if (primary) palette.onAccent else green,
-                ),
+                intArrayOf(if (palette.highContrast) palette.disabled else foreground, foreground),
             ),
         )
         background = rounded(if (primary) green else palette.surface, 12)

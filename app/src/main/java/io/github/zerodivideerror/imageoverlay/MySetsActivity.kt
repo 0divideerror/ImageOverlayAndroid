@@ -2,6 +2,7 @@ package io.github.zerodivideerror.imageoverlay
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -99,7 +100,7 @@ class MySetsActivity : ThemedActivity() {
                 background = rounded(palette.card, outline, 12)
                 setPadding(dp(14), 0, dp(14), 0)
                 setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
-                compoundDrawableTintList = android.content.res.ColorStateList.valueOf(green)
+                compoundDrawableTintList = ColorStateList.valueOf(green)
                 compoundDrawablePadding = dp(10)
                 setText(savedInstanceState?.getString("search").orEmpty())
             }
