@@ -199,7 +199,7 @@ jobs:
           java-version: '17'
       - id: version
         run: echo "gradle=$(cat gradle-version.txt)" >> "$GITHUB_OUTPUT"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: ${{ steps.version.outputs.gradle }}
           # Only the unsigned UI build uses PR-scoped cache writes.
