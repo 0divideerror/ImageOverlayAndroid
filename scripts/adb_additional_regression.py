@@ -2,6 +2,7 @@
 """Mandatory ADB assertions previously covered only by the optional locator suite."""
 import argparse
 import collections
+import io
 import os
 import re
 import subprocess
@@ -9,6 +10,8 @@ import sys
 import time
 import traceback
 import xml.etree.ElementTree as ET
+
+from PIL import Image
 
 import ui_session
 from pathlib import Path
@@ -259,20 +262,52 @@ def editor_regressions():
     print("PASS: existing image picker cancellation, transient zoom, crop and page reset")
 
 
+def border_visible():
+    """Find the distinctive dark frame pixels within the actual overlay's horizontal span."""
+    prefs=fixture.read_preferences("overlay")
+    x,width=int(prefs["x"]),int(prefs["width"])
+    data=subprocess.check_output(["adb","-s",SERIAL,"exec-out","screencap","-p"],timeout=20)
+    with Image.open(io.BytesIO(data)) as screen:
+        strip=screen.convert("RGB").crop((max(0,x-2),0,min(screen.width,x+width+2),screen.height))
+        colors=strip.getcolors(maxcolors=strip.width*strip.height)
+    return next((count for count,color in colors if color==(32,55,47)),0)>=width//2
+
+
+def wait_border(expected):
+    """Require rendered pixels to reflect the toggle, beyond the stored preference."""
+    deadline=time.monotonic()+10
+    while time.monotonic()<deadline:
+        if border_visible()==expected:
+            return
+        time.sleep(.25)
+    raise AssertionError(f"Overlay frame pixels did not reflect border={expected}")
+
+
 def overlay_regressions():
-    """OVL-01/02/05/06: explicit service and permission behavior, touch-through persistence."""
+    """OVL-01/02/05/06/07: explicit service and permission behavior, touch-through persistence."""
     seed()
     find("Image selected")
     initial = state()
-    assert initial["opacity"] == 1 and not initial["touchThrough"] and not initial["running"]
+    assert initial["opacity"] == 1 and not initial["touchThrough"] and not initial["running"] and not initial["overlayBorder"]
     click("Show overlay")
     wait_state("overlay starts", lambda s: s["running"])
     find("Overlay is visible")
-    click("Stop overlay")
+    wait_border(False)
+    click("Overlay border", scroll="down")
+    wait_state("border enabled while running",lambda s: s["running"] and s["overlayBorder"])
+    wait_border(True)
+    click("Overlay border")
+    wait_state("border disabled while running",lambda s: s["running"] and not s["overlayBorder"])
+    wait_border(False)
+    click("Overlay border")
+    wait_state("border persisted",lambda s: s["overlayBorder"])
+    click("Stop overlay",scroll="down")
     wait_state("overlay stops", lambda s: not s["running"])
     fixture.launch_editor()
     find("Image selected")
-    assert not state()["running"] and state()["uri"] == initial["uri"]
+    assert not state()["running"] and state()["uri"] == initial["uri"] and state()["overlayBorder"]
+    click("Overlay border",scroll="down")
+    wait_state("border can be disabled after restart",lambda s: not s["overlayBorder"])
     click("Touch through", scroll="down")
     wait_state("touch-through enabled without opacity change", lambda s: s["touchThrough"] and s["opacity"] == 1)
     fixture.launch_editor()

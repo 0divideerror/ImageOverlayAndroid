@@ -46,6 +46,8 @@ Use − / + to set the page count, then drag the green dividers to adjust each p
 
 ## 4. Display over another app
 
+Enable **Overlay border** to add a thin outlined frame with slightly rounded corners. It is off by default and can be toggled while the overlay is running.
+
 Tap the green overlay display button. On first use, grant Android's display-over-other-apps permission. Switch apps, drag the overlay to move it and pinch to resize it. Tap to reveal × and ‹ / › controls.
 
 <!-- overlay:start -->

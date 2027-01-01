@@ -374,6 +374,13 @@ class OverlayState internal constructor(
                 if (crop != value.normalized()) putCrop(prefs.edit(), value).apply()
             }
         }
+
+    /** Persist the decorative overlay border independently of source edits and saved sets. */
+    var overlayBorder: Boolean
+        get() = prefs.getBoolean("overlayBorder", false)
+        set(value) {
+            if (overlayBorder != value) prefs.edit().putBoolean("overlayBorder", value).apply()
+        }
     var passThrough: Boolean
         get() = prefs.getBoolean("pass", false)
         set(value) {

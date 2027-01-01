@@ -431,6 +431,27 @@ class SelectionTest {
         assertEquals(setOf(a, b, c), released.toSet())
     }
 
+    /** The border is opt-in, survives clearing and reloading, and writing the same value is a no-op. */
+    @Test fun `overlay border is a persistent independent display preference`() {
+        val storage = Preferences()
+        val state = OverlayState(storage.prefs) {}
+        assertFalse(state.overlayBorder)
+        state.overlayBorder = true
+        val writes = storage.writes
+        state.overlayBorder = true
+        assertEquals(writes, storage.writes)
+        assertTrue(state.selectImage("content://image/1"))
+        val selected = state.selection
+        state.overlayBorder = false
+        assertEquals(selected, state.selection)
+        state.overlayBorder = true
+        assertTrue(state.clearSelection())
+        val reloaded = OverlayState(storage.prefs) {}
+        assertTrue(reloaded.overlayBorder)
+        reloaded.overlayBorder = false
+        assertFalse(state.overlayBorder)
+    }
+
     /** Replaying absolute requests does not invalidate callbacks or reacquire resources. */
     @Test fun `identical collection and display requests do not write or change revision`() {
         val storage = Preferences()

@@ -132,4 +132,5 @@
     <string name="add_files">Add from files</string>
     <string name="sort_hint">Touch and hold an image to reorder</string>
     <string name="done_sorting">Done</string>
+    <string name="overlay_border">Overlay border</string>
 </resources>

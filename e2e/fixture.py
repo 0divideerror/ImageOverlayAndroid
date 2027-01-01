@@ -140,6 +140,7 @@ def read_state():
                           cuts=prefs.get("pageCuts", ""), index=int(prefs.get("pageIndex", 0)),
                           overlap=int(prefs.get("pageOverlap", 0)), opacity=float(prefs.get("opacity", 1)),
                           touchThrough=prefs.get("pass", "false") == "true",
+                          overlayBorder=prefs.get("overlayBorder", "false") == "true",
                           width=int(prefs["width"]) if "width" in prefs else None,
                           sets=sets, sourceExists=source, language=read_preferences("app_settings").get("language"),
                           running="ServiceRecord" in adb("shell", "dumpsys", "activity", "services", f"{PKG}/{SERVICE}"))

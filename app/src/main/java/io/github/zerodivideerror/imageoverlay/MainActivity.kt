@@ -80,6 +80,7 @@ class MainActivity : Activity() {
             java.util.concurrent.LinkedBlockingQueue(),
         )
     private lateinit var pass: Switch
+    private lateinit var border: Switch
     private lateinit var opacityValue: TextView
     private lateinit var opacity: SeekBar
     private var bitmap: Bitmap? = null
@@ -334,6 +335,19 @@ class MainActivity : Activity() {
                     getString(R.string.percent, p + 10)
             }, { refreshOverlay() }),
         )
+        border =
+            Switch(this).apply {
+                text = getString(R.string.overlay_border)
+                setTextColor(ink)
+                isChecked = state.overlayBorder
+                setOnCheckedChangeListener { _, checked ->
+                    if (!syncing) {
+                        state.overlayBorder = checked
+                        refreshOverlay()
+                    }
+                }
+            }
+        body.addView(border, spacing(-1, dp(50), 8))
         pass =
             Switch(this).apply {
                 text = getString(R.string.touch_through)
@@ -540,6 +554,7 @@ class MainActivity : Activity() {
         if (!::state.isInitialized) return
         syncing = true
         pass.isChecked = state.passThrough
+        border.isChecked = state.overlayBorder
         syncing = false
         updatePreview()
         setStatus(

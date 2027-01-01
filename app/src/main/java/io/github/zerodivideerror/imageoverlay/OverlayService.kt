@@ -10,8 +10,11 @@ import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.Point
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -20,6 +23,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -459,10 +463,53 @@ class OverlayService : Service() {
         }
         // The decoder already returned only the selected page.
         photo?.setImageBitmap(source)
+        photo?.let { applyBorder(it, state.overlayBorder) }
         photo?.alpha = if (state.passThrough) 1f else state.opacity
         if (keepControls && !state.passThrough) showCloseButton() else hideCloseButton()
         root?.let { wm.updateViewLayout(it, lp) }
         requireNotNull(getSystemService(NotificationManager::class.java)).notify(ID, notification())
+    }
+
+    /** Draw a thin two-tone frame over the image without changing layout or decode dimensions. */
+    private fun applyBorder(
+        image: ImageView,
+        enabled: Boolean,
+    ) {
+        if (image.clipToOutline == enabled) return
+        image.clipToOutline = enabled
+        if (!enabled) {
+            image.foreground = null
+            image.outlineProvider = ViewOutlineProvider.BACKGROUND
+            return
+        }
+        val stroke = dp(1)
+        val radius = dp(4).toFloat()
+
+        /** The transparent interior preserves the pixels and inherits the image opacity. */
+        fun line(
+            color: Int,
+            corner: Float,
+        ) = GradientDrawable().apply {
+            setColor(Color.TRANSPARENT)
+            cornerRadius = corner
+            setStroke(stroke, color)
+        }
+        image.outlineProvider =
+            object : ViewOutlineProvider() {
+                /** Clip only the photo, leaving navigation and close controls unchanged. */
+                override fun getOutline(
+                    view: View,
+                    outline: Outline,
+                ) {
+                    outline.setRoundRect(0, 0, view.width, view.height, radius)
+                }
+            }
+        image.foreground =
+            LayerDrawable(
+                arrayOf(line(0xFF20372F.toInt(), radius), line(0xFFF8FAF8.toInt(), (radius - stroke).coerceAtLeast(0f))),
+            ).apply {
+                setLayerInset(1, stroke, stroke, stroke, stroke)
+            }
     }
 
     /** Set touch-through window flags and cap obscuring opacity according to Android's touch security limit. */
