@@ -73,7 +73,6 @@ internal class GalleryRows(
                 ImageView(host).apply {
                     scaleType = ImageView.ScaleType.FIT_CENTER
                     setImageResource(android.R.drawable.ic_menu_gallery)
-                    contentDescription = host.getString(R.string.image_thumbnail, i + 1)
                 }
             row.addView(thumb, host.dp(48), host.dp(52))
             thumbs.add(thumb)
@@ -87,7 +86,6 @@ internal class GalleryRows(
                     .takeLast(32)
             val label =
                 Button(host).apply {
-                    text = host.getString(R.string.collection_item, i + 1, name)
                     isAllCaps = false
                     textSize = 14f
                     maxLines = 2
@@ -99,7 +97,6 @@ internal class GalleryRows(
             row.addView(label, LinearLayout.LayoutParams(0, host.dp(60), 1f))
             val trash =
                 ImageButton(host).apply {
-                    contentDescription = host.getString(R.string.remove_image_number, i + 1)
                     setImageResource(R.drawable.ic_delete)
                     setColorFilter(0xFF9D3D39.toInt())
                     setBackgroundColor(Color.TRANSPARENT)
@@ -132,6 +129,7 @@ internal class GalleryRows(
             showMode(false)
             modes.add(::showMode)
         }
+        renumber.forEach { it() }
         rows[collection.editIndex].setBackgroundColor(0xFFE6F1ED.toInt())
     }
 
