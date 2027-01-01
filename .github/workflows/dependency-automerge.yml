@@ -8,7 +8,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  actions: read
+  actions: write
 concurrency:
   group: imageoverlay-merge-main
   cancel-in-progress: false
@@ -46,18 +46,17 @@ jobs:
           # Do not trust PR-supplied workflows, artifacts, scripts, or arbitrary filenames.
           prs = api(f"repos/{repo}/commits/{head}/pulls")
           matches = [p for p in prs if p["state"] == "open" and p["head"]["sha"] == head
-                     and p["base"]["ref"] == "main" and p["user"]["login"] == "dependabot[bot]"
+                     and p["base"]["ref"] == "develop" and p["user"]["login"] == "dependabot[bot]"
                      and p["head"]["repo"]["full_name"] == repo]
           if len(matches) != 1:
               raise SystemExit("No unique current Dependabot PR; no merge.")
-          pr = matches[0]
-          match = re.fullmatch(r"Bump (.+) from (\d+)\.(\d+)\.(\d+) to (\d+)\.(\d+)\.(\d+)(?: in /[^ ]+)?", pr["title"])
+          pr = api(f"repos/{repo}/pulls/{matches[0]['number']}")
+          if pr["head"]["sha"] != head or pr["base"]["ref"] != "develop" or pr["state"] != "open":
+              raise SystemExit("PR changed during validation.")
+          from distribution import safe_update
+          match = safe_update(pr["title"])
           if not match:
               print("Grouped, non-semver or unusual update: manual review.")
-              raise SystemExit(0)
-          old, new = tuple(map(int, match.groups()[1:4])), tuple(map(int, match.groups()[4:7]))
-          if new <= old or new[0] != old[0] or (old[0] == 0 and new[1] != old[1]):
-              print("Major or pre-1.0 minor update: manual review.")
               raise SystemExit(0)
           files = api(f"repos/{repo}/pulls/{pr['number']}/files?per_page=100")
           allowed = {"e2e/package.json", "e2e/package-lock.json", "build.gradle.kts", "app/build.gradle.kts", "requirements.txt"}
@@ -67,11 +66,11 @@ jobs:
           if pr["changed_files"] != len(files):
               raise SystemExit("Incomplete file list; no merge.")
           # Do not merge an update tested against an obsolete base.
-          base = api(f"repos/{repo}/branches/main")["commit"]["sha"]
+          base = api(f"repos/{repo}/branches/develop")["commit"]["sha"]
           tested = [p for p in run.get("pull_requests", []) if p["number"] == pr["number"]]
           if len(tested) != 1 or tested[0]["base"]["sha"] != base or pr["base"]["sha"] != base:
               raise SystemExit("Base advanced; re-run CI before merging.")
-          if base != os.environ["TRUSTED_POLICY_SHA"]:
+          if api(f"repos/{repo}/branches/main")["commit"]["sha"] != os.environ["TRUSTED_POLICY_SHA"]:
               raise SystemExit("Trusted policy checkout is stale; no merge.")
           plan = compare_api(lambda path: api(f"repos/{repo}/{path}"), base, head)
           required = required_jobs(plan)
@@ -98,7 +97,8 @@ jobs:
               if not any(j["name"] == "prove" and j["conclusion"] == "success" for j in formal_jobs):
                   raise SystemExit("Formal proof job missing.")
           fresh = api(f"repos/{repo}/pulls/{pr['number']}")
-          if fresh["head"]["sha"] != head or fresh["base"]["sha"] != base or api(f"repos/{repo}/branches/main")["commit"]["sha"] != base:
+          if fresh["head"]["sha"] != head or fresh["base"]["sha"] != base or api(f"repos/{repo}/branches/develop")["commit"]["sha"] != base:
               raise SystemExit("Base or head advanced; no merge.")
           subprocess.run(["gh", "pr", "merge", str(pr["number"]), "--squash", "--match-head-commit", head], check=True)
           PY
+          subprocess.run(["gh", "workflow", "run", "android.yml", "--ref", "develop"], check=True)

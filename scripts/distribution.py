@@ -1,0 +1,162 @@
+"""Trusted main policy for private releases. Never execute the candidate checkout."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+from ci_changes import FULL, required_jobs
+from generate_release_notes import app_version, generate
+
+PACKAGE = "io.github.zerodivideerror.imageoverlay"
+
+
+def safe_update(title):
+    """Allow compatible SemVer updates including unchanged Guava JVM flavors."""
+    match = re.fullmatch(r"Bump (\S+) from (\d+\.\d+\.\d+)(-jre|-android)? to (\d+\.\d+\.\d+)(-jre|-android)?(?: in /\S+)?", title)
+    if not match:
+        return False
+    name, old, flavor, new, target = match.groups()
+    if flavor != target or (flavor and name != "com.google.guava:guava"):
+        return False
+    before, after = (tuple(map(int, v.split("."))) for v in (old, new))
+    return before < after and before[0] == after[0] and (before[0] != 0 or before[1] == after[1])
+
+
+def api(path):
+    """Read repository data with failures propagated."""
+    return json.loads(subprocess.check_output(["gh", "api", "repos/" + os.environ["GITHUB_REPOSITORY"] + "/" + path]))
+
+
+def allocation(number, attempt):
+    """Reserve 99 distinct attempts per shared Android CI sequence number."""
+    code = number * 100 + attempt
+    if not 1 <= attempt < 100 or not 12 < code <= 2100000000:
+        raise ValueError("Invalid distribution sequence")
+    return code
+
+
+def validate(run, jobs, sha, repo):
+    """Only the verified current branch head may supply an unsigned APK."""
+    branch = run["head_branch"]
+    allowed = {"develop": {"push", "workflow_dispatch"}, "main": {"workflow_dispatch"}}
+    if (run["event"] not in allowed.get(branch, set()) or run["head_sha"] != sha
+            or run["path"] != ".github/workflows/android.yml"
+            or run["head_repository"]["full_name"] != repo or run["conclusion"] != "success"):
+        raise ValueError("Unexpected workflow, repository, branch or commit")
+    passed = {j["name"] for j in jobs if j["conclusion"] == "success"
+              and j["run_attempt"] == run["run_attempt"]}
+    missing = (required_jobs(FULL) | {"distribution-proof"}) - passed
+    if missing:
+        raise ValueError(f"Missing required jobs: {sorted(missing)}")
+    return allocation(run["run_number"], run["run_attempt"])
+
+
+def check_version(branch, name, code, expected, planned):
+    """Validate the final manifest, including exact preview suffix and sequence."""
+    if code != expected or name != planned + ("-preview" if branch == "develop" else ""):
+        raise ValueError("APK version does not match the verified channel")
+
+
+def release_history():
+    """Read all private releases including prereleases and unfinished drafts."""
+    return [item for page in json.loads(subprocess.check_output([
+        "gh", "api", "--paginate", "--slurp", "repos/" + os.environ["GITHUB_REPOSITORY"] +
+        "/releases?per_page=100"])) for item in page]
+
+
+def guard_history(history, tag, code):
+    """Refuse tag reuse and any late job overtaken by a newer publication."""
+    for item in history:
+        previous = item["tag_name"]
+        if (re.fullmatch(r"v\d+\.\d+\.\d+", previous) and tag.startswith("v")
+                and tuple(map(int, previous[1:].split("."))) >= tuple(map(int, tag[1:].split(".")))):
+            raise ValueError("Stable version must increase")
+        if previous == tag:
+            raise ValueError("Release already exists")
+        for asset in item["assets"]:
+            if asset["name"] in ("latest.json", "preview.json"):
+                raw = subprocess.check_output(["gh", "api", "-H", "Accept: application/octet-stream",
+                                               "repos/" + os.environ["GITHUB_REPOSITORY"] +
+                                               "/releases/assets/" + str(asset["id"])])
+                if int(json.loads(raw)["versionCode"]) >= code:
+                    raise ValueError("Publication overtaken by a newer version")
+
+
+def verify():
+    """Bind the exact run attempt, branch, package, reviewed version and APK."""
+    run_id = int(os.environ["SOURCE_RUN"])
+    attempt = int(os.environ["SOURCE_ATTEMPT"])
+    path = f"actions/runs/{run_id}/attempts/{attempt}"
+    run = api(path)
+    branch = run["head_branch"]
+    if branch not in ("main", "develop"):
+        raise ValueError("Unknown channel")
+    sha = api("branches/" + branch)["commit"]["sha"]
+    jobs = api(path + "/jobs?per_page=100")["jobs"]
+    code = validate(run, jobs, sha, os.environ["GITHUB_REPOSITORY"])
+    if api("branches/main")["commit"]["sha"] != os.environ["GITHUB_SHA"]:
+        raise ValueError("Stale signing policy")
+    # Read only a single data file from the candidate. Never import its code.
+    import base64
+    data = api("contents/app/build.gradle.kts?ref=" + sha)
+    build = Path("candidate.gradle.kts")
+    build.write_bytes(base64.b64decode(data["content"]))
+    planned, revision = app_version(build)
+    preview = branch == "develop"
+    if not preview:
+        marker = json.loads(Path("release-notes/next-release.json").read_text())
+        if marker != {"versionName": planned, "versionCode": revision}:
+            raise ValueError("Unprepared stable version")
+    tag = f"preview-{planned}-{code}" if preview else "v" + planned
+    analyzer = os.environ["ANDROID_HOME"] + "/cmdline-tools/latest/bin/apkanalyzer"
+    def manifest(field):
+        return subprocess.check_output([analyzer, "manifest", field, "input/app-release-unsigned.apk"], text=True).strip()
+    if manifest("application-id") != PACKAGE:
+        raise ValueError("Wrong package")
+    name = manifest("version-name")
+    check_version(branch, name, int(manifest("version-code")), code, planned)
+    guard_history(release_history(), tag, code)
+    Path("verified.json").write_text(json.dumps(dict(branch=branch, sha=sha, name=name, code=code, tag=tag)))
+
+
+def publish():
+    """Publish one channel atomically using a draft, never moving an existing tag."""
+    data = json.loads(Path("verified.json").read_text())
+    branch, sha, name, code, tag = (data[k] for k in ("branch", "sha", "name", "code", "tag"))
+    preview = branch == "develop"
+    out = Path("preview" if preview else "stable")
+    out.mkdir()
+    apk = out / (f"ImageOverlay-{name}-{code}.apk" if preview else f"ImageOverlay-{name}.apk")
+    Path("signed.apk").rename(apk)
+    if preview:
+        notes = {"ja": "開発版。次の正式版に上書き更新できます。", "en": "Preview build. Install a newer stable release to switch back."}
+        info = dict(versionName=name, versionCode=code, apkUrl=apk.name,
+                    sha256=hashlib.sha256(apk.read_bytes()).hexdigest(), releaseNotes=notes)
+        (out / "preview.json").write_text(json.dumps(info, ensure_ascii=False, indent=2))
+        (out / "release-notes.md").write_text("\n\n".join(notes.values()))
+    else:
+        generate(Path("."), out, tag, apk)
+        meta = out / "latest.json"
+        info = json.loads(meta.read_text())
+        info["versionCode"] = code
+        meta.write_text(json.dumps(info, ensure_ascii=False, indent=2))
+    if api("branches/" + branch)["commit"]["sha"] != sha or api("branches/main")["commit"]["sha"] != os.environ["GITHUB_SHA"]:
+        raise ValueError("Head moved during signing")
+    refs = api("git/matching-refs/tags/" + tag)
+    existing = [r["object"]["sha"] for r in refs if r["ref"] == "refs/tags/" + tag]
+    if existing and existing != [sha]:
+        raise ValueError("Tag belongs to another commit")
+    if not existing:
+        subprocess.run(["gh", "api", "--method", "POST", "repos/" + os.environ["GITHUB_REPOSITORY"] +
+                        "/git/refs", "-f", "ref=refs/tags/" + tag, "-f", "sha=" + sha], check=True)
+    assets = [str(p) for p in out.iterdir() if p.name != "release-notes.md"]
+    flags = ["--prerelease", "--latest=false"] if preview else ["--latest"]
+    subprocess.run(["gh", "release", "create", tag, "--verify-tag", "--title", "ImageOverlay " + name,
+                    "--notes-file", str(out / "release-notes.md"), *flags, *assets], check=True)
+
+
+if __name__ == "__main__":
+    {"verify": verify, "publish": publish}[sys.argv[1]]()

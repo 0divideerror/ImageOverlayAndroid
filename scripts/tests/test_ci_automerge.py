@@ -11,10 +11,10 @@ REPO = "owner/repo"
 
 
 def pr(**overrides):
-    """Construct an opted-in owner PR against main."""
+    """Construct an opted-in owner PR against develop."""
     return dict(state="open", draft=False, user={"login": "owner"}, number=9,
                 head={"sha": "head", "ref": "feature/test", "repo": {"full_name": REPO}},
-                base={"ref": "main", "sha": "base"}, labels=[{"name": "automerge"}],
+                base={"ref": "develop", "sha": "base"}, labels=[{"name": "automerge"}],
                 mergeable=True, mergeable_state="clean") | overrides
 
 
@@ -28,12 +28,12 @@ def run(**overrides):
 
 
 class MergePolicyTests(unittest.TestCase):
-    def test_only_owner_same_repo_nondraft_opted_in_main_pr(self):
+    def test_only_owner_same_repo_nondraft_opted_in_develop_pr(self):
         """All authorization conditions are independently required."""
         self.assertTrue(eligible(pr(), REPO))
         for change in ({"draft": True}, {"state": "closed"}, {"labels": []},
                        {"user": {"login": "other"}}, {"head": {"repo": None}},
-                       {"base": {"ref": "dev"}}):
+                       {"base": {"ref": "main"}}):
             self.assertFalse(eligible(pr(**change), REPO))
 
     def test_dependency_labels_require_exact_numbers(self):
@@ -105,9 +105,9 @@ class MergePolicyTests(unittest.TestCase):
         github.checks = Mock(return_value=CHECKS)
         jobs = [{"name": name, "conclusion": "success", "run_attempt": 2}
                 for names in CHECKS.values() for name in names]
-        github.api = Mock(side_effect=[{"jobs": jobs}, {"jobs": jobs}, pr(), {"merged": True}])
+        github.api = Mock(side_effect=[{"jobs": jobs}, {"jobs": jobs}, pr(), {"merged": True}, None])
         github.merge_if_ready(pr())
-        github.api.assert_called_with("pulls/9/merge", "PUT", {"sha": "head", "merge_method": "squash"})
+        github.api.assert_any_call("pulls/9/merge", "PUT", {"sha": "head", "merge_method": "squash"})
 
     def test_docs_only_still_require_current_aggregate(self):
         """Unrelated documents do not require expensive jobs; current checks remain."""

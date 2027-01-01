@@ -15,18 +15,10 @@ android {
         minSdk = 28
         targetSdk = 35
         versionCode = 12
-        versionName = "1.6.0"
-    }
-    signingConfigs {
-        val signingPath = System.getenv("OVERLAY_KEYSTORE")
-        if (!signingPath.isNullOrBlank()) {
-            create("release") {
-                storeFile = file(signingPath)
-                storePassword = System.getenv("OVERLAY_STORE_PASSWORD")
-                keyAlias = System.getenv("OVERLAY_KEY_ALIAS")
-                keyPassword = System.getenv("OVERLAY_KEY_PASSWORD")
-            }
+        providers.gradleProperty("distributionCode").orNull?.let { allocated ->
+            versionCode = allocated.toInt().also { require(it in 13..2100000000) }
         }
+        versionName = "1.6.0"
     }
     buildTypes {
         debug {
@@ -35,7 +27,9 @@ android {
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.findByName("release")
+            if (providers.gradleProperty("distributionPreview").orNull == "true") {
+                versionNameSuffix = "-preview"
+            }
         }
     }
     compileOptions {

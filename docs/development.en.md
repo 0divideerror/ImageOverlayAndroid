@@ -31,22 +31,7 @@ python scripts/capture_demo.py --e2e-only
 
 ### Release signing
 
-Generate a keystore once with JDK keytool (or in another trusted environment). Back up the keystore and passwords securely. Never commit private keys to Git.
-
-```bash
-keytool -genkeypair -keystore imageoverlay.jks -keyalg RSA -keysize 2048 -validity 10000 -alias imageoverlay
-```
-
-Configure these repository secrets under Settings → Secrets and variables → Actions:
-
-- ANDROID_KEYSTORE_BASE64: base64-encoded keystore without line breaks
-- ANDROID_STORE_PASSWORD
-- ANDROID_KEY_ALIAS
-- ANDROID_KEY_PASSWORD
-
-On Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path .\imageoverlay.jks)))`
-
-Push a tag such as `v1.0.0` to build and verify the signed release APK and publish it to GitHub Releases after the required checks pass. Releases in private repositories are available only to authorized users. Keep the same signing key and increment versionCode for updates.
+Signed preview and stable use the existing production ID and key. Only the trusted main workflow signs APKs. See [release channels](scheduled-release.md).
 
 ### e2e framework (PoC)
 
@@ -67,4 +52,4 @@ Run `python scripts/capture_demo.py --demo-only` on a disposable emulator to cap
 
 ## Release notes
 
-Add a reviewed bilingual `release-notes/<versionName>.json` record for each new app version. CI checks its version and translations and uploads automatically generated Markdown previews. Only tagged releases that pass signing, test and audit gates generate publication metadata with the APK SHA-256 and both languages in `latest.json`. These assets may also be reused for a future Pages site. Create release tags only after publication is approved.
+Add a reviewed bilingual `release-notes/<versionName>.json` record for each new app version. CI checks its version and translations and uploads automatically generated Markdown previews. Stable releases that pass signing, test and audit gates generate publication metadata with the APK SHA-256 and both languages in `latest.json`. These assets may also be reused for a future Pages site. The distribution workflow creates release tags.
