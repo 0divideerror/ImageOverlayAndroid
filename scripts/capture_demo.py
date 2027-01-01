@@ -165,7 +165,16 @@ def enter_text(value, previous=None):
 
 def pref_values():
     """Read persisted debug-app overlay settings from the emulator."""
-    root = ET.fromstring(shell(f"run-as {PKG} cat shared_prefs/overlay.xml"))
+    # SharedPreferences briefly replaces the XML during apply(). Never accept a
+    # partial document as empty state, and surface persistent read/parse failures.
+    for attempt in range(6):
+        try:
+            root = ET.fromstring(shell(f"run-as {PKG} cat shared_prefs/overlay.xml"))
+            break
+        except (ET.ParseError, subprocess.CalledProcessError):
+            if attempt == 5:
+                raise
+            time.sleep(.1)
     return {e.get("name"): e.get("value", e.text) for e in root}
 
 def wait_prefs(description, predicate, timeout=15):
@@ -644,6 +653,24 @@ def language_case():
     report_timing("language")
 
 
+def open_saved_preview(name):
+    """Tap once after the new My Sets window has focus and the card stops moving."""
+    label = name + " のプレビュー"
+    previous = bounds("content-desc", label, prefix=True, enabled=True)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        windows = shell("dumpsys window windows").decode()
+        focus = next((line for line in windows.splitlines() if "mCurrentFocus=" in line), "")
+        if PKG in focus and "MySetsActivity" in focus:
+            current = bounds("content-desc", label, prefix=True, enabled=True)
+            if current == previous:
+                tap_bounds(current)
+                return
+            previous = current
+        time.sleep(.1)
+    raise AssertionError(f"Preview did not settle: {name}, focus={focus}")
+
+
 def saved_sets_case():
     """Verify real saved-set CRUD, search, restore and missing source handling."""
     # Save a named set, clear the selection, and restore the source and page overlap.
@@ -664,7 +691,7 @@ def saved_sets_case():
     tap_bounds(bounds("content-desc","画像の選択を解除"))
     assert_no_selection()
     press("マイセット")
-    tap_bounds(bounds("content-desc","DemoSet のプレビュー",prefix=True))
+    open_saved_preview("DemoSet")
     bounds("text","保存時の画像・トリミング・ページ分割を復元します。")
     press("読み込み")
     bounds("text","画像を選択しました")
@@ -695,7 +722,7 @@ def saved_sets_case():
     tap_bounds(bounds("content-desc","画像の選択を解除"))
     assert_no_selection()
     press("マイセット")
-    tap_bounds(bounds("content-desc","DemoRenamed のプレビュー",prefix=True))
+    open_saved_preview("DemoRenamed")
     bounds("text","保存時の画像・トリミング・ページ分割を復元します。")
     press("読み込み")
     bounds("text","画像を選択しました")
@@ -705,7 +732,7 @@ def saved_sets_case():
     assert_no_selection()
     shell(f"run-as {PKG} rm files/demo.png")
     press("マイセット")
-    tap_bounds(bounds("content-desc","DemoRenamed のプレビュー",prefix=True))
+    open_saved_preview("DemoRenamed")
     bounds("text","元画像が削除されたか、アクセスできません。元画像を確認するか、セットを更新してください。")
     shell("input keyevent KEYCODE_BACK")
     tap_bounds(bounds("content-desc","DemoRenamed を削除"))
@@ -778,7 +805,7 @@ def multi_image_case():
     tap_bounds(bounds("content-desc","画像の選択を解除"))
     assert_no_selection()
     press("マイセット")
-    tap_bounds(bounds("content-desc","MultiSet のプレビュー",prefix=True))
+    open_saved_preview("MultiSet")
     bounds("text","保存時の画像・トリミング・ページ分割を復元します。")
     press("読み込み")
     bounds("text","画像を選択しました")
