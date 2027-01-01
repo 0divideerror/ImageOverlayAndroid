@@ -11,8 +11,6 @@ import time
 import traceback
 import xml.etree.ElementTree as ET
 
-from PIL import Image
-
 import ui_session
 from pathlib import Path
 
@@ -264,6 +262,8 @@ def editor_regressions():
 
 def border_visible():
     """Find the distinctive dark frame pixels within the actual overlay's horizontal span."""
+    from PIL import Image
+
     prefs=fixture.read_preferences("overlay")
     x,width=int(prefs["x"]),int(prefs["width"])
     data=subprocess.check_output(["adb","-s",SERIAL,"exec-out","screencap","-p"],timeout=20)
