@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       source_run:
-        description: Verified Android CI run ID (develop only)
+        description: Verified Android CI run ID
         required: true
         type: string
       source_attempt:
@@ -15,6 +15,12 @@ on:
         required: true
         type: string
         default: '1'
+      source_channel:
+        description: Expected verified source branch
+        required: true
+        type: choice
+        options: [develop, main]
+        default: develop
 permissions:
   contents: read
   actions: read
@@ -25,6 +31,7 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' && ((github.event.workflow_run.head_branch == 'develop' && github.event.workflow_run.display_title != 'Verify promotion' &&
       contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event)) ||
       (github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event == 'workflow_dispatch' &&
+      github.event.workflow_run.actor.login != 'github-actions[bot]' &&
       github.event.workflow_run.display_title == 'Prepared stable distribution'))))
     outputs:
       channel: ${{ steps.distribution.outputs.channel }}
@@ -54,6 +61,7 @@ jobs:
           SOURCE_RUN: ${{ inputs.source_run || github.event.workflow_run.id }}
           SOURCE_ATTEMPT: ${{ inputs.source_attempt || github.event.workflow_run.run_attempt }}
           PREVIEW_RETRY: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}
+          EXPECTED_BRANCH: ${{ inputs.source_channel || 'develop' }}
         run: |
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
           python3 scripts/distribution.py verify

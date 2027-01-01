@@ -101,18 +101,22 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.tag != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: read
       actions: write
     steps:
-      - name: Dispatch only the current prepared stable head
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - name: Dispatch and monitor the current prepared stable head
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ needs.prepare.outputs.sha }}
         run: |
-          test "$(gh api "repos/$GH_REPO/branches/main" --jq .commit.sha)" = "$SHA"
-          gh workflow run android.yml --ref main -f stable=true
+          python3 scripts/dispatch_stable.py
 
   promotion:
     if: github.ref == 'refs/heads/main' && github.event_name != 'push'
