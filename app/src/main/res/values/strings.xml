@@ -133,4 +133,5 @@
     <string name="add_files">ファイルから追加</string>
     <string name="sort_hint">画像を長押しして並び替え</string>
     <string name="done_sorting">完了</string>
+    <string name="overlay_border">枠線を表示</string>
 </resources>
