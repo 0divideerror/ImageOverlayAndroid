@@ -8,10 +8,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Validate independent persistent opt-ins without contacting the network. */
+/** Validate independent persistent settings without contacting the network. */
 @RunWith(AndroidJUnit4::class)
 class UpdateSettingsTest {
-    /** New installations make no automatic or preview requests; toggles persist independently. */
+    /** New installations enable automatic stable checks but not preview checks; explicit choices persist independently. */
     @Test
     fun defaultsAndIndependentPersistence() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -19,8 +19,11 @@ class UpdateSettingsTest {
         val original = preferences.all
         try {
             preferences.edit().clear().commit()
-            assertFalse(UpdateSettings.automatic(context))
+            assertTrue(UpdateSettings.automatic(context))
             assertFalse(UpdateSettings.preview(context))
+            assertTrue(UpdateSettings.due(context, 10))
+            UpdateSettings.setAutomatic(context, false)
+            assertFalse(UpdateSettings.automatic(context))
             assertFalse(UpdateSettings.due(context, 10))
             UpdateSettings.setPreview(context, true)
             assertTrue(UpdateSettings.preview(context))

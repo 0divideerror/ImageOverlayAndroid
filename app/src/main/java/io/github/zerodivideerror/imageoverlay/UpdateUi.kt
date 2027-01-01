@@ -12,7 +12,7 @@ import android.widget.Toast
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
-/** Per-device opt-in settings and the time of the most recent check attempt. */
+/** Per-device update settings and the time of the most recent check attempt. */
 internal object UpdateSettings {
     private const val AUTO = "auto"
     private const val PREVIEW = "preview"
@@ -21,8 +21,8 @@ internal object UpdateSettings {
     /** Isolate update preferences from image and overlay state. */
     private fun prefs(context: Context) = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
 
-    /** Automatic checks require explicit opt-in. */
-    fun automatic(context: Context) = prefs(context).getBoolean(AUTO, false)
+    /** Automatic checks are enabled unless explicitly disabled. */
+    fun automatic(context: Context) = prefs(context).getBoolean(AUTO, true)
 
     /** Preview metadata requires independent explicit opt-in. */
     fun preview(context: Context) = prefs(context).getBoolean(PREVIEW, false)

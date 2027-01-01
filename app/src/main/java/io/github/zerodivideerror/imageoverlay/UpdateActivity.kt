@@ -14,7 +14,7 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 
-/** Manual update checks, opt-in settings, and access to the public distribution site. */
+/** Manual update checks, update preferences, and access to the public distribution site. */
 class UpdateActivity : Activity() {
     private val bg = 0xFFF6F7F3.toInt()
     private val ink = 0xFF162B25.toInt()
