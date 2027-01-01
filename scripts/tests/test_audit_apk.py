@@ -33,12 +33,23 @@ class ManifestPolicyTest(unittest.TestCase):
         for variant in ("release","debug"):
             self.assertEqual(manifest_findings(self.manifest(variant),variant),[])
 
-    def test_network_and_broad_storage_permissions_are_rejected(self):
-        """A merged APK must not silently gain internet or broad storage permission."""
+    def test_unapproved_permissions_are_rejected(self):
+        """A merged APK must not silently gain permissions beyond the fixed update contract."""
         root=self.manifest()
-        for permission in ("INTERNET","READ_EXTERNAL_STORAGE"):
+        for permission in ("ACCESS_NETWORK_STATE","READ_EXTERNAL_STORAGE"):
             ET.SubElement(root,"uses-permission",{NS+"name":"android.permission."+permission})
         self.assertIn("Permission allowlist mismatch",manifest_findings(root,"release")[0])
+
+    def test_update_permission_required_and_activity_not_exported(self):
+        """Only the approved Internet permission and private update screen are accepted."""
+        root=self.manifest()
+        root.remove(next(node for node in root.findall("uses-permission") if node.get(NS+"name") == "android.permission.INTERNET"))
+        update=next(node for node in root.findall("application/activity") if node.get(NS+"name") == PACKAGE+".UpdateActivity")
+        update.set(NS+"exported","true")
+        findings=manifest_findings(root,"release")
+        self.assertEqual(len(findings),2)
+        self.assertIn("Permission allowlist mismatch",findings[0])
+        self.assertIn("Unexpected exported state",findings[1])
 
     def test_debuggable_backup_and_cleartext_are_rejected_in_release(self):
         """Release debug access and unsafe application settings cannot pass."""
@@ -82,3 +93,4 @@ class ArchivePolicyTest(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+

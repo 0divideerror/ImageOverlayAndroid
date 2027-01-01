@@ -31,6 +31,9 @@ import android.widget.Toast
 
 class MainActivity : Activity() {
     private lateinit var state: OverlayState
+    private var automaticUpdate: UpdateCheck? = null
+    private var automaticNotice: android.app.AlertDialog? = null
+    private var checkedOnLaunch = false
     private lateinit var preview: CropPreview
     private lateinit var permissionHelp: Button
     private lateinit var status: TextView
@@ -353,10 +356,7 @@ class MainActivity : Activity() {
                 text = getString(R.string.touch_through)
                 setTextColor(ink)
                 isChecked = state.passThrough
-                setOnCheckedChangeListener {
-                    _,
-                    checked,
-                    ->
+                setOnCheckedChangeListener { _, checked ->
                     if (!syncing) {
                         state.passThrough = checked
                         if (checked) requestNotifications()
@@ -552,6 +552,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!::state.isInitialized) return
+        maybeCheckForUpdate()
         syncing = true
         pass.isChecked = state.passThrough
         border.isChecked = state.overlayBorder
@@ -932,9 +933,7 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             try {
                 startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), 101)
-            } catch (
-                e: Exception,
-            ) {
+            } catch (e: Exception) {
                 pendingShow = false
                 updateOverlayToggle()
                 Toast.makeText(this, getString(R.string.settings_error), Toast.LENGTH_LONG).show()
@@ -964,9 +963,7 @@ class MainActivity : Activity() {
             updateOverlayToggle()
             startForegroundService(Intent(this, OverlayService::class.java).setAction(OverlayService.SHOW))
             setStatus(R.string.overlay_starting)
-        } catch (
-            e: Exception,
-        ) {
+        } catch (e: Exception) {
             startRequested = false
             updateOverlayToggle()
             Toast.makeText(this, getString(R.string.start_error), Toast.LENGTH_LONG).show()
@@ -1295,6 +1292,28 @@ class MainActivity : Activity() {
         OverlayService.removeRunningObserver(overlayObserver)
         getSharedPreferences("overlay", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(selectionListener)
         super.onStop()
+    }
+
+    /** Check at most once on editor launch, only when the user has explicitly opted in. */
+    private fun maybeCheckForUpdate() {
+        if (checkedOnLaunch) return
+        checkedOnLaunch = true
+        if (!UpdateSettings.due(this, System.currentTimeMillis())) return
+        automaticUpdate =
+            UpdateCheck(this).also { request ->
+                request.start(UpdateSettings.preview(this)) { result ->
+                    result.getOrNull()?.let { automaticNotice = showUpdateNotice(this, it) }
+                }
+            }
+    }
+
+    /** Cancel background update checks and notices when the editor leaves the foreground. */
+    override fun onPause() {
+        automaticUpdate?.close()
+        automaticUpdate = null
+        automaticNotice?.dismiss()
+        automaticNotice = null
+        super.onPause()
     }
 
     /** Invalidate asynchronous image work, shut down both executors, and detach the preview. */

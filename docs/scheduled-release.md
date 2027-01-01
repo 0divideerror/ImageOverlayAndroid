@@ -17,4 +17,5 @@
 
 Both signed channels use ImageOverlay and the original package and signing key. In a disposable device, install stable, create a saved set, update in place to preview and then to a newer stable APK. Check the version in About, saved image permissions, crop and page order at each step. Do not clear data or try to downgrade. Existing codec tests check legacy and multi-image records. Debug uses a separate ID and cannot verify production signature continuity.
 
-The app remains offline. Stable users obtain previews only by explicitly choosing a private prerelease. Use the next higher stable code to switch back. Keep repository and Drive access private.
+The app works offline, with optional checks against the public distribution website. Preview checks are off by default and never offer a downgrade. Use the next higher stable code to switch back. The original repository and Drive remain private; signed APKs and release metadata are mirrored to the public Pages site. Future automatic synchronization is tracked separately.
+

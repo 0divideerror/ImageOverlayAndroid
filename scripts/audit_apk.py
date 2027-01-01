@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit packaged Android manifests and APK contents against the offline app security contract."""
+"""Audit packaged Android manifests and APK contents against the app security contract."""
 import argparse
 import hashlib
 import json
@@ -10,9 +10,9 @@ import zipfile
 
 NS="{http://schemas.android.com/apk/res/android}"
 PACKAGE="io.github.zerodivideerror.imageoverlay"
-PERMISSIONS={"android.permission.SYSTEM_ALERT_WINDOW", "android.permission.FOREGROUND_SERVICE",
+PERMISSIONS={"android.permission.INTERNET", "android.permission.SYSTEM_ALERT_WINDOW", "android.permission.FOREGROUND_SERVICE",
              "android.permission.FOREGROUND_SERVICE_SPECIAL_USE", "android.permission.POST_NOTIFICATIONS"}
-COMPONENTS={"activity": {PACKAGE+".MainActivity":True, PACKAGE+".MySetsActivity":False, PACKAGE+".AboutActivity":False},
+COMPONENTS={"activity": {PACKAGE+".MainActivity":True, PACKAGE+".MySetsActivity":False, PACKAGE+".AboutActivity":False, PACKAGE+".UpdateActivity":False},
             "service": {PACKAGE+".OverlayService":False}}
 FORBIDDEN_SUFFIX={".jks",".keystore",".p12",".pfx",".key",".pem",".env"}
 COMPONENT_TYPES={"activity","activity-alias","service","receiver","provider"}
@@ -114,3 +114,4 @@ def main():
 
 if __name__=="__main__":
     main()
+

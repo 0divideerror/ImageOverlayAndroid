@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
@@ -11,9 +12,11 @@
             </intent-filter>
         </activity>
         <activity android:name=".AboutActivity" android:exported="false"/>
+        <activity android:name=".UpdateActivity" android:exported="false"/>
         <activity android:name=".MySetsActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
         <service android:name=".OverlayService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-controlled persistent reference image overlay"/>
         </service>
     </application>
 </manifest>
+
