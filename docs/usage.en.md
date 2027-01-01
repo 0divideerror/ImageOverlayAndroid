@@ -6,7 +6,7 @@ The demonstrations use the actual Android UI and a fictional reference checklist
 
 ## 1. Select your image
 
-Tap the empty preview to select an image. Use **Change image** to replace it.
+Tap the empty preview or + to select up to 16 images. Open Manage images to see thumbnails, turn on Reorder and drag a handle, or choose Add from files. The trash icon removes only the current image. Clear all appears for multiple images. Original files are preserved.
 
 <!-- select:start -->
 **Empty image selection preview**

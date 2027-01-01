@@ -11,6 +11,18 @@ class ImageCollectionTest {
     private val b = "content://image/b"
     private val c = "content://image/c"
 
+    /** Final slot uses a single picker and full collections cannot grow. */
+    @Test fun `picker reserves the last slot and ignores duplicates at capacity`() {
+        assertEquals(16, pickerCapacity(0))
+        assertEquals(15, pickerCapacity(1))
+        assertEquals(1, pickerCapacity(15))
+        assertEquals(0, pickerCapacity(16))
+        assertEquals(0, pickerCapacity(17))
+        val full = ImageCollection.single(a).append((1..15).map { "content://image/$it" })!!
+        assertTrue(full === full.append(listOf(a, a)))
+        assertNull(full.append(listOf(b)))
+    }
+
     /** Individual subpages are flattened in image order independently of the editor. */
     @Test fun `flattened pages cross image boundaries without changing editor`() {
         val collection =

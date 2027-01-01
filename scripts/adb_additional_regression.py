@@ -213,14 +213,14 @@ def replace_text(previous, value):
 
 def cancel_picker():
     """Wait for a real interactive DocumentsUI hierarchy before sending Back."""
-    wait_state("document picker opened", lambda s: "documentsui" in s["foreground"].lower())
+    wait_state("document picker opened", lambda s: ui_session.is_picker(s["foreground"]))
     for _ in range(20):
         if ui_session.active():
             if ui_session.picker_ready():
                 break
             continue
         root = hierarchy()
-        if root is not None and any("documentsui" in n.get("package", "").lower()
+        if root is not None and any(ui_session.is_picker(n.get("package", ""))
                                     and n.get("clickable") == "true"
                                     and n.get("enabled") == "true" for n in root.iter("node")):
             break
@@ -236,9 +236,7 @@ def editor_regressions():
     seed("edited")
     find("Image selected")
     before = state()
-    click("Change image")
-    find("Image actions")
-    click("Change image")
+    click("Add images")
     cancel_picker()
     find("Image selected")
     assert editing(state()) == editing(before)
@@ -308,7 +306,7 @@ def about_regression():
     click("日本語")
     wait_state("Japanese persisted", lambda s: s["language"] == "ja")
     fixture.launch_editor()
-    find("画像を変更")
+    find("画像を追加")
     assert editing(state()) == editing(initial)
     click("アプリについて", scroll="down")
     find("プライバシー・データの取り扱い")
@@ -342,7 +340,7 @@ def saved_set_regressions():
     find("Image selected")
     initial = state()
     original = named(initial, "Reference receipt")
-    click("Clear selection")
+    click("Remove image")
     find("Tap to select an image")
     cleared = wait_state("selection cleared", lambda s: s["uri"] is None and not s["running"] and s["sourceExists"])
     assert cleared["sets"] == initial["sets"]

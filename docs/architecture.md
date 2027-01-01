@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart TD
-  Picker[Android document picker / provider] --> Main[MainActivity]
+  Picker[Android Photo Picker or document provider] --> Main[MainActivity]
   Main --> Preview[CropPreview]
   Main --> Sets[MySetsActivity]
   Main --> About[AboutActivity / bundled LICENSE]
@@ -82,6 +82,7 @@ Base64 URL safe、パディングなし、UTF-8。時刻はUnix epochミリ秒�
 | オーバーレイの現在ページ（最大2048px目安） | Serviceのworker。ページ要求・世代一致時のみ反映、同じ要求のときはアクセスを再検証 |
 | マイセットのサムネイル（最大320px） | MySetsActivityのworker、ダイアログを閉じたら処理キャンセル・画像参照を外す |
 | 保存前のアクセス確認 | MySetsActivityのsave worker、選択revisionと保存レコードの再確認後にcommit |
+| 画像管理のサムネイル | ダイアログごとにGalleryRowsが最大16件を直列処理。閉じるとキューと表示参照を破棄し、遅着したBitmapを解放。URI権限は変更しない。 |
 | 永続URI権限・InputStream・RegionDecoder | URIは参照集合で管理。ストリームはuse、RegionDecoderはfinallyでrecycle |
 
 画像の長辺を制限し、対応形式では必要な領域のみデコードする。EXIF回転や非対応形式は向きが正しい縮小画像の領域切り出しにフォールバックする。領域サンプリングやOSデコーダの実際のメモリ使用量には差があり、上記長辺をヒープ総量保証として扱わない。

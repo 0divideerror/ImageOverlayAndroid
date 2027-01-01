@@ -7,7 +7,7 @@ import { expect } from 'e2e';
 test('SET-01 SET-03 SET-06 SET-07 a saved set can be created renamed found by search and deleted', async ({ screen }) => {
   seed();
   relaunch();
-  await expect(screen.getByText('Change image')).toBeVisible();
+  await expect(screen.getByLabel('Add images')).toBeVisible();
   await screen.getByRole('button', /^My sets$/i).tap();
   await expect(screen.getByText('No saved sets yet.')).toBeVisible();
   await screen.getByRole('button', /^Save current set$/i).tap();
@@ -99,7 +99,7 @@ test('SET-01 SET-05 saved crop pages and overlap restore after clearing the edit
   relaunch();
   await expect(screen.getByText('Image selected')).toBeVisible();
   const original = named(state(), 'Reference receipt');
-  await screen.getByLabel('Clear selection').tap();
+  await screen.getByLabel('Remove image').tap();
   await waitState('editor is empty', s => s.uri === null);
   await screen.getByText('My sets').tap();
   await expect(screen.getByRole('button', /^Save current set$/i)).toBeDisabled();

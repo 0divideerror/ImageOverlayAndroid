@@ -34,9 +34,17 @@ def find(attr, value, timeout=10000, **filters):
     return tuple(rect)
 
 
+PICKERS = ("documentsui", "photopicker", "providers.media")
+
+
+def is_picker(value):
+    """Match system image picker windows."""
+    return any(package in value.lower() for package in PICKERS)
+
+
 def picker_ready():
     """Require an interactive system picker control before sending Back."""
-    return find("picker", "", timeout=500, package="documentsui", enabled=True, clickable=True) is not None
+    return any(find("picker", "", timeout=500, package=p, enabled=True, clickable=True) is not None for p in PICKERS)
 
 
 @contextlib.contextmanager
