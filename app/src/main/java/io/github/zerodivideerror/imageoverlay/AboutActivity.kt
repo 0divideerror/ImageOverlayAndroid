@@ -1,7 +1,6 @@
 package io.github.zerodivideerror.imageoverlay
 
-import android.app.Activity
-import android.content.Context
+import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -9,22 +8,21 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
+import android.widget.Button
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import java.io.IOException
 
-/** Presents the bundled license and privacy notice without needing network access. */
-class AboutActivity : Activity() {
-    private val bg = 0xFFF6F7F3.toInt()
-    private val ink = 0xFF162B25.toInt()
-    private val green = 0xFF335E55.toInt()
-
-    /** Resolve the same persisted language as the editor before loading localized text. */
-    override fun attachBaseContext(base: Context) {
-        super.attachBaseContext(AppLanguage.localized(base))
-    }
+/** Presents offline app information and explicit links to update checks and the official website. */
+class AboutActivity : ThemedActivity() {
+    private val bg: Int
+        get() = palette.background
+    private val ink: Int
+        get() = palette.ink
+    private val green: Int
+        get() = palette.accent
 
     /** Build a read-only, scrollable information screen with a fixed back button. */
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,7 +51,8 @@ class AboutActivity : Activity() {
                 setColorFilter(green)
                 background =
                     GradientDrawable().apply {
-                        setColor(0xFFE4EBE4.toInt())
+                        setColor(palette.surface)
+                        if (palette.highContrast) setStroke(dp(1), palette.outline)
                         cornerRadius = dp(12).toFloat()
                     }
                 setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -80,9 +79,9 @@ class AboutActivity : Activity() {
                 setPadding(0, dp(12), 0, dp(18))
             }
 
-        @Suppress("DEPRECATION")
-        val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
-        content.addView(label(getString(R.string.about_version, version), 14))
+        content.addView(label(getString(R.string.about_version, installedName(this)), 14))
+        addAction(content, R.string.update_check) { startActivity(Intent(this, UpdateActivity::class.java)) }
+        addAction(content, R.string.official_website) { openOfficialWebsite(this) }
         addSection(content, R.string.about_privacy_title, getString(R.string.about_privacy_body))
         addSection(content, R.string.about_permissions_title, getString(R.string.about_permissions_body))
         addSection(content, R.string.about_license_title, getString(R.string.about_license_summary))
@@ -91,6 +90,30 @@ class AboutActivity : Activity() {
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+    }
+
+    /** Add a full-width action with the same palette as the back button. */
+    private fun addAction(
+        parent: LinearLayout,
+        title: Int,
+        onClick: () -> Unit,
+    ) {
+        parent.addView(
+            Button(this).apply {
+                setText(title)
+                setTextColor(green)
+                isAllCaps = false
+                minHeight = dp(48)
+                background =
+                    GradientDrawable().apply {
+                        setColor(palette.surface)
+                        if (palette.highContrast) setStroke(dp(1), palette.outline)
+                        cornerRadius = dp(12).toFloat()
+                    }
+                setOnClickListener { onClick() }
+            },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) },
+        )
     }
 
     /** Read the authoritative English terms from the APK and always close the asset stream. */
@@ -109,7 +132,7 @@ class AboutActivity : Activity() {
         selectable: Boolean = false,
     ) {
         parent.addView(
-            View(this).apply { setBackgroundColor(0xFFD6DFD8.toInt()) },
+            View(this).apply { setBackgroundColor(palette.outline) },
             LinearLayout.LayoutParams(-1, dp(1)).apply {
                 topMargin = dp(20)
                 bottomMargin = dp(14)

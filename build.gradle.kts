@@ -8,9 +8,9 @@ import org.gradle.api.attributes.Usage
 buildscript {
     configurations.named("classpath") {
         resolutionStrategy.force(
-            "com.google.guava:guava:33.7.2-jre", // GHSA-xxph-c9ww-hj94
-            "org.apache.commons:commons-lang3:3.18.0", // GHSA-j288-q9x7-2f5v
-            "org.bitbucket.b_c:jose4j:0.9.6", // GHSA-3677-xxcr-wjqv
+            "com.google.guava:guava:33.8.0-jre", // GHSA-xxph-c9ww-hj94
+            "org.apache.commons:commons-lang3:3.22.0", // GHSA-j288-q9x7-2f5v
+            "org.bitbucket.b_c:jose4j:0.9.7", // GHSA-3677-xxcr-wjqv
             "org.jdom:jdom2:2.0.6.1", // GHSA-2363-cqg2-863c
             // Keep the provider, PKIX and utility modules on the same patched release.
             "org.bouncycastle:bcprov-jdk18on:1.87",

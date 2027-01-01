@@ -106,9 +106,9 @@
     <string name="about_title">アプリについて</string>
     <string name="about_version">バージョン：%1$s</string>
     <string name="about_privacy_title">プライバシー・データの取り扱い</string>
-    <string name="about_privacy_body">このバージョンはインターネット通信権限を要求しません。画像、画像への参照、トリミング・ページ分割、マイセット、表示設定はアプリから外部に送信されません。広告、アクセス解析、追跡、アカウント、クラウド同期はありません。\n\n設定は端末内のアプリ専用領域に保存されます。選択した元画像は変更・削除せず、検査と読み込みのためだけに専用キャッシュへ一時コピーします。アプリのデータ消去やアンインストールにより設定・マイセットは失われますが、元画像は削除されません。\n\n画像選択に利用する外部のファイル提供元（クラウドストレージ等）の通信は、その提供元の仕組みと設定に従います。</string>
+    <string name="about_privacy_body">インターネット通信は公式サイトの更新確認にのみ使用します。自動確認は初期ON、プレビュー版の確認は初期OFFです。更新確認時には公式サイトに通常の接続情報（IPアドレスなど）が伝わります。端末識別子や現在のバージョンは送信しません。画像、画像への参照、トリミング・ページ分割、マイセット、表示設定はアプリから外部に送信されません。広告、アクセス解析、追跡、アカウント、クラウド同期はありません。\n\n設定は端末内のアプリ専用領域に保存されます。選択した元画像は変更・削除せず、検査と読み込みのためだけに専用キャッシュへ一時コピーします。アプリのデータ消去やアンインストールにより設定・マイセットは失われますが、元画像は削除されません。\n\n画像選択に利用する外部のファイル提供元（クラウドストレージ等）の通信は、その提供元の仕組みと設定に従います。</string>
     <string name="about_permissions_title">権限の用途</string>
-    <string name="about_permissions_body">他のアプリの上に重ねて表示：選択した画像を表示するため。\n通知・フォアグラウンドサービス：表示中の状態を維持し、通知から停止・操作するため。\n選択画像への読み取り権限：選んだ画像を表示し、マイセットを復元するため。ストレージ全体の読み取り権限は要求しません。</string>
+    <string name="about_permissions_body">インターネット：公式サイトの更新情報を取得するため。\n他のアプリの上に重ねて表示：選択した画像を表示するため。\n通知・フォアグラウンドサービス：表示中の状態を維持し、通知から停止・操作するため。\n選択画像への読み取り権限：選んだ画像を表示し、マイセットを復元するため。ストレージ全体の読み取り権限は要求しません。</string>
     <string name="about_license_title">ライセンス・利用条件</string>
     <string name="about_license_summary">PolyForm Noncommercial 1.0.0 ＋ ImageOverlay 追加条項です。個人利用や許諾範囲内の非商用の改変・再配布が可能です。アプリ自体の販売、広告付き派生版、その他の商用利用・配布は、別途書面による許可が必要です。\n\n動画、配信、記事等で本アプリを利用・紹介することは、コンテンツ自体が広告・スポンサーなどで収益化されていても許可されます。アプリそのものの収益化は対象外です。\n\nこの説明は要約です。正式な利用条件は以下の英語原文をご確認ください。</string>
     <string name="about_license_full">ライセンス全文（英語原文）</string>
@@ -134,4 +134,24 @@
     <string name="sort_hint">画像を長押しして並び替え</string>
     <string name="done_sorting">完了</string>
     <string name="overlay_border">枠線を表示</string>
+    <string name="official_website">公式サイトを開く</string>
+    <string name="website_error">ブラウザを開けませんでした</string>
+    <string name="update_check">アップデート確認</string>
+    <string name="update_automatic">起動時に自動確認する</string>
+    <string name="update_receive_preview">プレビュー版の更新を受け取る</string>
+    <string name="update_privacy">自動確認は初期ONで、起動時に24時間に1回まで確認します。設定でOFFにできます。手動確認も可能です。更新確認時は公式サイトにIPアドレスなど通常の接続情報が伝わります。画像・設定・端末識別子・現在のバージョンは送信しません。</string>
+    <string name="update_check_now">今すぐ確認</string>
+    <string name="update_checking">確認中…</string>
+    <string name="update_current">新しい更新はありません。</string>
+    <string name="update_failed">更新情報を取得できませんでした。通信環境を確認するか、公式サイトをご覧ください。</string>
+    <string name="update_stable">安定版</string>
+    <string name="update_preview">プレビュー版</string>
+    <string name="update_available">新しいバージョン：%1$s（%2$s）</string>
+    <string name="update_download">ブラウザでAPKをダウンロード</string>
+    <string name="theme_settings">カラーテーマ</string>
+    <string name="theme_current">カラーテーマ：%1$s</string>
+    <string name="theme_system">端末設定</string>
+    <string name="theme_light">ライト</string>
+    <string name="theme_dark">ダーク</string>
+    <string name="theme_high_contrast">ハイコントラスト</string>
 </resources>

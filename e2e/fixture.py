@@ -207,6 +207,8 @@ def main():
         # Keep the actual window clear of the editor's top controls during overlay tests.
         prefs.update(x=800, y=1300, width=180, height=540)
     fixtures = [
+        # Editor scenarios must not depend on live distribution metadata or update dialogs.
+        ("shared_prefs/updates.xml", xml_values({"auto": False, "preview": False})),
         ("shared_prefs/app_settings.xml", xml_values({"language": "en"})),
         ("shared_prefs/overlay.xml", xml_values(prefs)),
     ]

@@ -31,7 +31,7 @@ internal enum class LanguageChoice(
 internal object AppLanguage {
     const val KEY = "language"
 
-    /** Open the shared preferences used exclusively for application language settings. */
+    /** Open the shared preferences used for application appearance and language settings. */
     fun preferences(context: Context) = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
 
     /** Read the persisted language preference, defaulting to system mode. */

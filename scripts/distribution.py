@@ -132,15 +132,13 @@ def verify():
 
 
 def audit_args(branch, stage, android_home):
-    """Choose the audited inventory from the verified channel, not candidate data."""
+    """Both channels now use the same explicitly reviewed update-check inventory."""
     if branch not in ("main", "develop") or stage not in ("unsigned", "signed"):
         raise ValueError("Unknown signing channel or stage")
     apk = "input/app-release-unsigned.apk" if stage == "unsigned" else "signed.apk"
     args = [sys.executable, "scripts/audit_apk.py", "--variant", "release", "--apk", apk,
             "--apkanalyzer", android_home + "/cmdline-tools/latest/bin/apkanalyzer",
             "--license", "LICENSE", "--report", f"audit/{stage}.json"]
-    if branch == "develop":
-        args.append("--update-checks")
     return args
 
 

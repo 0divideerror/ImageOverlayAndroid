@@ -34,6 +34,7 @@ internal class GalleryRows(
     private val remove: (ImageCollection, Int) -> Boolean,
     private val move: (ImageCollection, Int, Int) -> Boolean,
 ) {
+    private val palette = AppTheme.palette(host)
     private val main = Handler(Looper.getMainLooper())
     private var pendingHold: Runnable? = null
     private val rows = mutableListOf<LinearLayout>()
@@ -144,14 +145,14 @@ internal class GalleryRows(
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     setBackgroundColor(Color.TRANSPARENT)
-                    setTextColor(0xFF183D33.toInt())
+                    setTextColor(palette.ink)
                     setOnClickListener { if (!active) select(collection, rows.indexOf(row)) }
                 }
             row.addView(label, LinearLayout.LayoutParams(0, host.dp(60), 1f))
             val trash =
                 ImageButton(host).apply {
                     setImageResource(R.drawable.ic_delete)
-                    setColorFilter(0xFF9D3D39.toInt())
+                    setColorFilter(palette.danger)
                     setBackgroundColor(Color.TRANSPARENT)
                     setOnClickListener { if (!active) removeCard(row) }
                 }
@@ -209,7 +210,7 @@ internal class GalleryRows(
         ImageButton(host).apply {
             setBackgroundColor(Color.TRANSPARENT)
             setImageResource(R.drawable.ic_drag)
-            setColorFilter(0xFF335E55.toInt())
+            setColorFilter(palette.accent)
             accessibilityDelegate =
                 object : View.AccessibilityDelegate() {
                     /** Provide only moves that stay within the collection. */
@@ -274,19 +275,20 @@ internal class GalleryRows(
         lifted: Boolean = false,
     ) {
         val selected = rows.indexOf(row) == collection.editIndex
+        row.isSelected = selected
         row.background =
             GradientDrawable().apply {
                 cornerRadius = host.dp(12).toFloat()
                 setColor(
                     if (lifted) {
-                        0xFFF3FFF9.toInt()
+                        palette.lifted
                     } else if (selected) {
-                        0xFFE6F1ED.toInt()
+                        palette.selected
                     } else {
-                        Color.WHITE
+                        palette.card
                     },
                 )
-                setStroke(host.dp(1), if (lifted || selected) 0xFF73A592.toInt() else 0xFFCCDAD1.toInt())
+                setStroke(host.dp(if (lifted || selected) 3 else 1), if (lifted || selected) palette.accent else palette.outline)
             }
     }
 

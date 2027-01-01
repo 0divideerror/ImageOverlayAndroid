@@ -41,7 +41,7 @@ Recorded from the actual Android 15 emulator app using a fictional checklist. UI
 - **Saved settings** — Keep your selected image, crop, opacity, overlay position and size on your device.
 - **My Sets** — Save and restore named configurations with the image, crop, pagination, overlap and current page. Search, rename, update and delete saved sets in a dedicated screen, with saved dates and optional image previews. Original images are neither permanently copied nor deleted; a temporary private cache is used only between input validation and decoding.
 
-The app does not request network permissions or broad storage access, and does not transmit images or settings. Open **About ImageOverlay** at the bottom of the editor to read the privacy notice, permission explanations and full license offline.
+Network access is used only to check for updates on the official website; the app does not request broad storage access or transmit images or settings. Automatic checks are on by default; preview updates are off by default. Standard connection information such as your IP address reaches the distribution site; your installed version and device identifiers are not sent. Open **About ImageOverlay** at the bottom of the editor to read the privacy notice, permission explanations and full license offline. Both About and Check for updates link to the [official website](https://0divideerror.github.io/imageoverlay-site/en/).
 
 ## Installation
 
@@ -97,3 +97,4 @@ Refer to the English LICENSE for the authoritative terms.
 ---
 
 [Developer guide](docs/development.en.md) · [Design and verification documents](docs/README.md)
+

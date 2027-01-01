@@ -64,14 +64,14 @@ class ChannelTests(unittest.TestCase):
                       "Bump ai from 7.0.186 to 8.0.0 in /e2e", "Bump lib from 0.9.0 to 0.10.0"]:
             self.assertFalse(safe_update(title))
 
-    def test_manual_retry_only_allows_develop_and_keeps_distinct_audit_profiles(self):
-        """Retry cannot sign stable, and both signed/unsigned previews get the same strict profile."""
+    def test_manual_retry_only_allows_develop_and_uses_same_audit_profile(self):
+        """Retry cannot sign stable, and both channels use the strict reviewed profile."""
         validate_retry("develop", True)
         validate_retry("main", False)
         with self.assertRaises(ValueError):
             validate_retry("main", True)
         for stage in ("unsigned", "signed"):
-            self.assertIn("--update-checks", audit_args("develop", stage, "/sdk"))
+            self.assertNotIn("--update-checks", audit_args("develop", stage, "/sdk"))
             self.assertNotIn("--update-checks", audit_args("main", stage, "/sdk"))
         with self.assertRaises(ValueError):
             audit_args("develop", "unknown", "/sdk")

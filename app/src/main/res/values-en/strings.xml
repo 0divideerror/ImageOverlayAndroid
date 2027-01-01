@@ -105,9 +105,9 @@
     <string name="about_title">About ImageOverlay</string>
     <string name="about_version">Version: %1$s</string>
     <string name="about_privacy_title">Privacy and data handling</string>
-    <string name="about_privacy_body">This version does not request internet access. The app does not transmit images, image references, crops, page layouts, My Sets or display settings. It has no advertising, analytics, tracking, accounts or cloud sync.\n\nSettings are stored in private app storage on your device. Original images are never changed or deleted; temporary copies are made in private cache only for validation and decoding. Clearing app data or uninstalling removes settings and My Sets, not the original images.\n\nExternal file providers used to select images (including cloud storage) may communicate according to their own settings and policies.</string>
+    <string name="about_privacy_body">Internet access is used only to check for updates on the official website. Automatic checks are on by default; preview checks are off by default. Standard connection information, such as your IP address, reaches the official website during a check. The app does not send device identifiers or its installed version. The app does not transmit images, image references, crops, page layouts, My Sets or display settings. It has no advertising, analytics, tracking, accounts or cloud sync.\n\nSettings are stored in private app storage on your device. Original images are never changed or deleted; temporary copies are made in private cache only for validation and decoding. Clearing app data or uninstalling removes settings and My Sets, not the original images.\n\nExternal file providers used to select images (including cloud storage) may communicate according to their own settings and policies.</string>
     <string name="about_permissions_title">Why permissions are used</string>
-    <string name="about_permissions_body">Display over other apps: show your selected image.\nNotifications and foreground service: keep the overlay visible and provide controls to stop or operate it.\nRead access to selected images: display your images and restore My Sets. Broad storage access is not requested.</string>
+    <string name="about_permissions_body">Internet: retrieve update metadata from the official website.\nDisplay over other apps: show your selected image.\nNotifications and foreground service: keep the overlay visible and provide controls to stop or operate it.\nRead access to selected images: display your images and restore My Sets. Broad storage access is not requested.</string>
     <string name="about_license_title">License and terms</string>
     <string name="about_license_summary">PolyForm Noncommercial 1.0.0 with ImageOverlay supplemental terms. Personal use and noncommercial modification and redistribution within the permitted scope are allowed. Selling the app, distributing ad-supported derivatives or other commercial use or distribution requires separate written permission.\n\nUse or depiction of the app in videos, streams and articles is permitted even if that content itself is monetized. This does not permit monetizing the app itself.\n\nThis is a summary. The authoritative English terms are below.</string>
     <string name="about_license_full">Full license (authoritative English text)</string>
@@ -133,4 +133,24 @@
     <string name="sort_hint">Touch and hold an image to reorder</string>
     <string name="done_sorting">Done</string>
     <string name="overlay_border">Overlay border</string>
+    <string name="official_website">Open official website</string>
+    <string name="website_error">Could not open a browser</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_automatic">Automatically check on launch</string>
+    <string name="update_receive_preview">Receive preview updates</string>
+    <string name="update_privacy">Automatic checks are on by default and occur at most once every 24 hours on launch. You can turn them off in settings. You can also check manually. Standard connection information such as your IP address reaches the official website. Images, settings, device identifiers and your installed version are not sent.</string>
+    <string name="update_check_now">Check now</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_current">No newer update is available.</string>
+    <string name="update_failed">Could not retrieve update information. Check your internet connection or visit the official website.</string>
+    <string name="update_stable">Stable</string>
+    <string name="update_preview">Preview</string>
+    <string name="update_available">New version: %1$s (%2$s)</string>
+    <string name="update_download">Download APK in browser</string>
+    <string name="theme_settings">Color theme</string>
+    <string name="theme_current">Color theme: %1$s</string>
+    <string name="theme_system">Device setting</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_high_contrast">High contrast</string>
 </resources>

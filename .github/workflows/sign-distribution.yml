@@ -104,7 +104,7 @@ jobs:
     needs: sign
     if: needs.sign.outputs.channel == 'develop'
     concurrency:
-      group: imageoverlay-preview-pages
+      group: imageoverlay-distribution-pages
       cancel-in-progress: false
     permissions:
       contents: read
@@ -142,4 +142,49 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m 'Publish verified preview APK'
+          git push origin HEAD:main
+
+  publish-stable-pages:
+    name: Publish verified stable to Pages
+    needs: sign
+    if: needs.sign.outputs.channel == 'main'
+    concurrency:
+      group: imageoverlay-distribution-pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: trusted
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.sign.outputs.artifact }}
+          path: distribution
+      - uses: actions/checkout@v4
+        with:
+          repository: 0divideerror/imageoverlay-site
+          ref: main
+          token: ${{ secrets.PAGES_PUBLISH_TOKEN }}
+          path: site
+      - name: Verify and stage stable-only Pages changes
+        run: python3 trusted/scripts/publish_stable_pages.py --artifact distribution --site site
+      - name: Commit and publish the stable release
+        working-directory: site
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -- latest.json index.html en/index.html release.html en/release.html 'ImageOverlay-*.apk'
+          if git diff --cached --quiet; then
+            echo "Stable already published"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Publish verified stable APK'
           git push origin HEAD:main
