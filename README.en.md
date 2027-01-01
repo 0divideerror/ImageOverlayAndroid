@@ -65,7 +65,7 @@ See the [illustrated usage guide](docs/usage.en.md) for step-by-step instruction
 
 | Action | How |
 | --- | --- |
-| Select an image | Tap the empty preview, or change the currently selected image |
+| Select an image | Tap the empty preview or + to add images. In Manage images, turn on Reorder and drag a handle |
 | Zoom and pan the preview | Pinch or use − / + to zoom, pan with two fingers, or reset to fit the whole image |
 | Adjust the visible region | Drag the corners or edges of the crop rectangle |
 | Reset cropping | Tap the reset crop icon below the preview |

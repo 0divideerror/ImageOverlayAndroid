@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -46,7 +47,10 @@ class MainActivity : Activity() {
     private lateinit var clearImage: ImageButton
     private lateinit var resetCrop: ImageButton
     private lateinit var selectionActions: LinearLayout
-    private lateinit var changeImage: Button
+    private lateinit var addImages: ImageButton
+    private lateinit var clearAll: Button
+    private var management: android.app.AlertDialog? = null
+    private var galleryRows: GalleryRows? = null
     private lateinit var previewNavigation: LinearLayout
     private lateinit var previousImage: Button
     private lateinit var nextImage: Button
@@ -182,7 +186,14 @@ class MainActivity : Activity() {
                     updateZoomControls()
                 }
             }
-        body.addView(preview, spacing(-1, dp(320), 14))
+        val gallery =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = rounded(0xFFE5EAE5.toInt(), 16)
+                clipToOutline = true
+            }
+        body.addView(gallery, spacing(-1, -2, 14))
+        gallery.addView(preview, -1, dp(320))
         previewNavigation =
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -194,31 +205,53 @@ class MainActivity : Activity() {
         previewNavigation.addView(previousImage, LinearLayout.LayoutParams(dp(48), dp(48)))
         previewNavigation.addView(previewImageNumber, LinearLayout.LayoutParams(0, dp(48), 1f))
         previewNavigation.addView(nextImage, LinearLayout.LayoutParams(dp(48), dp(48)))
-        body.addView(previewNavigation, spacing(-1, dp(48), 6))
+        previousImage.setBackgroundColor(Color.TRANSPARENT)
+        nextImage.setBackgroundColor(Color.TRANSPARENT)
+        gallery.addView(previewNavigation, -1, dp(48))
         selectionActions =
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-        changeImage = button(getString(R.string.change_image), false) { selectionMenu() }
-        selectionActions.addView(changeImage, LinearLayout.LayoutParams(0, dp(48), 1f))
-        clearImage = warningIcon(R.drawable.ic_delete, R.string.clear_selection) { clearSelection(R.string.selection_cleared) }
+
+        /** Add a compact action with an accessible label and full touch target. */
+        fun tool(
+            icon: Int,
+            label: Int,
+            action: () -> Unit,
+        ): ImageButton {
+            val control =
+                warningIcon(icon, label, action).apply {
+                    setBackgroundResource(android.R.drawable.list_selector_background)
+                    setColorFilter(green)
+                }
+            selectionActions.addView(control, dp(48), dp(48))
+            return control
+        }
+        addImages = tool(R.drawable.ic_gallery_add, R.string.add_images) { pick(true) }
+        tool(R.drawable.ic_gallery_grid, R.string.manage_images) { manageImages() }
+        clearAll =
+            button(getString(R.string.clear_all_images), false) {
+                clearSelection(R.string.selection_cleared)
+            }.apply {
+                textSize = 13f
+                setPadding(0, 0, 0, 0)
+                setBackgroundColor(Color.TRANSPARENT)
+                contentDescription = getString(R.string.clear_selection)
+            }
+        selectionActions.addView(clearAll, LinearLayout.LayoutParams(0, dp(48), 1f))
         resetCrop =
-            warningIcon(R.drawable.ic_reset_crop, R.string.reset_crop) {
+            tool(R.drawable.ic_reset_crop, R.string.reset_crop) {
                 state.crop = Crop()
                 updatePreview()
                 refreshOverlay()
             }
-        for (icon in listOf(clearImage, resetCrop)) {
-            selectionActions.addView(
-                icon,
-                LinearLayout.LayoutParams(dp(48), dp(48)).apply {
-                    leftMargin =
-                        dp(8)
-                },
-            )
-        }
-        body.addView(selectionActions, spacing(-1, dp(48), 6))
+        clearImage =
+            tool(R.drawable.ic_delete, R.string.remove_image) {
+                val current = state.collection ?: return@tool
+                removeSource(current, current.editIndex)
+            }.apply { setColorFilter(stopRed) }
+        gallery.addView(selectionActions, -1, dp(48))
         body.addView(button(getString(R.string.my_sets), false) { showMySets() }, spacing(-1, dp(48), 8))
         val zoomRow =
             LinearLayout(this).apply {
@@ -519,22 +552,54 @@ class MainActivity : Activity() {
         super.onSaveInstanceState(outState)
     }
 
-    /** Launch the system document picker with persistable read access to images. */
-    private fun pick(append: Boolean = false) {
+    /** Prefer the system photo picker and retain the document provider fallback. */
+    @Suppress("DEPRECATION")
+    private fun pick(
+        append: Boolean = false,
+        files: Boolean = false,
+    ) {
+        val remaining = pickerCapacity(if (append) state.collection?.images?.size ?: 0 else 0)
+        if (remaining == 0) {
+            setStatus(R.string.collection_limit)
+            return
+        }
         cancelCollectionLoad()
         cancelSavedSetLoad()
-        @Suppress("DEPRECATION")
+        val code = if (append) 103 else 100
+        if (!files && (
+                Build.VERSION.SDK_INT >= 33 ||
+                    (
+                        Build.VERSION.SDK_INT >= 30 && android.os.ext.SdkExtensions
+                            .getExtensionVersion(Build.VERSION_CODES.R) >= 2
+                    )
+            )
+        ) {
+            try {
+                val photos =
+                    Intent(MediaStore.ACTION_PICK_IMAGES).apply {
+                        type = "image/*"
+                        if (remaining > 1) {
+                            putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, remaining)
+                        }
+                    }
+                startActivityForResult(photos, code)
+                return
+            } catch (_: android.content.ActivityNotFoundException) {
+                // Some system images lack an installed photo picker.
+            } catch (_: SecurityException) {
+                // A restricted profile may still allow the document picker.
+            }
+        }
         try {
-            startActivityForResult(
+            val documents =
                 Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     type = "image/*"
                     addCategory(Intent.CATEGORY_OPENABLE)
-                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, remaining > 1)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-                },
-                if (append) 103 else 100,
-            )
-        } catch (e: Exception) {
+                }
+            startActivityForResult(documents, code)
+        } catch (_: Exception) {
             setStatus(R.string.picker_error)
         }
     }
@@ -560,19 +625,17 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Offer replacement, append and management without consuming extra editor space. */
-    private fun selectionMenu() {
-        val actions = arrayOf(getString(R.string.change_image), getString(R.string.add_images), getString(R.string.manage_images))
-        android.app.AlertDialog
-            .Builder(this)
-            .setTitle(R.string.image_actions)
-            .setItems(actions) { _, index ->
-                when (index) {
-                    0 -> pick()
-                    1 -> pick(true)
-                    else -> manageImages()
-                }
-            }.show()
+    /** Remove exactly the displayed source. Reject callbacks from stale management rows. */
+    private fun removeSource(
+        snapshot: ImageCollection,
+        index: Int,
+    ): Boolean {
+        if (snapshot != state.collection || index !in snapshot.images.indices) return false
+        cancelCollectionLoad()
+        val next = snapshot.remove(index)
+        if (next != null) return applyCollectionEdit(next)
+        clearSelection(R.string.selection_cleared)
+        return state.uri == null
     }
 
     /** Cancel stale collection validation and release only grants not retained elsewhere. */
@@ -596,7 +659,14 @@ class MainActivity : Activity() {
                 setStatus(R.string.collection_limit)
                 return
             }
-            for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let(selected::add)
+            for (i in 0 until clip.itemCount) {
+                val item = clip.getItemAt(i).uri
+                if (item == null) {
+                    setStatus(R.string.image_rejected)
+                    return
+                }
+                selected.add(item)
+            }
         }
         data?.data?.let(selected::add)
         if (selected.isEmpty()) return
@@ -606,9 +676,11 @@ class MainActivity : Activity() {
             return
         }
         val previous = state.selection
+        val current = state.collection
+        if (append && current == null) return
         val next =
-            if (append && state.collection != null) {
-                state.collection!!.append(uris)
+            if (append && current != null) {
+                current.append(uris)
             } else {
                 runCatching { ImageCollection.create(uris.map { CollectionImage(it) }) }.getOrNull()
             }
@@ -616,10 +688,11 @@ class MainActivity : Activity() {
             setStatus(R.string.collection_limit)
             return
         }
+        if (append && next == current) return
         cancelCollectionLoad()
         val acquired = mutableSetOf<String>()
         try {
-            selected.forEach { uri ->
+            selected.filterNot { append && it.toString() in current?.uris.orEmpty() }.forEach { uri ->
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 acquired.add(uri.toString())
             }
@@ -639,7 +712,7 @@ class MainActivity : Activity() {
         collectionJob =
             worker.submit {
                 val result = runCatching { checkCollectionReadable(ctx, next) }
-                main.post { target.get()?.completeCollectionLoad(ticket, previous, next, legacySingle, append, result) }
+                main.post { target.get()?.completeCollectionLoad(ticket, previous, current, next, legacySingle, append, result) }
             }
     }
 
@@ -647,6 +720,7 @@ class MainActivity : Activity() {
     private fun completeCollectionLoad(
         ticket: Int,
         previous: ImageSelection?,
+        original: ImageCollection?,
         next: ImageCollection,
         legacySingle: Boolean,
         append: Boolean,
@@ -656,7 +730,7 @@ class MainActivity : Activity() {
         collectionJob = null
         val grants = pendingGrants
         pendingGrants = emptySet()
-        if (previous != state.selection || result.isFailure) {
+        if (previous != state.selection || original != state.collection || result.isFailure) {
             grants.forEach(state::abandonGrant)
             setStatus(if (result.exceptionOrNull() is OutOfMemoryError) R.string.preview_memory_error else R.string.image_rejected)
             return
@@ -703,7 +777,12 @@ class MainActivity : Activity() {
     }
 
     /** List selected images in display order, with independent editing, movement, deletion and presentation controls. */
-    private fun manageImages() {
+    private fun manageImages(
+        sorting: Boolean = false,
+        offset: Int = 0,
+    ) {
+        galleryRows?.close()
+        management?.dismiss()
         val collection = state.collection ?: return
         val body =
             LinearLayout(this).apply {
@@ -736,8 +815,8 @@ class MainActivity : Activity() {
                     position: Int,
                     id: Long,
                 ) {
-                    if (modes[position] == state.collection?.mode) return
-                    if (applyCollectionEdit(collection.withMode(modes[position]))) {
+                    if (!dialog.isShowing || management !== dialog || modes[position] == state.collection?.mode) return
+                    if (applyCollectionEdit((state.collection ?: return).withMode(modes[position]))) {
                         dialog.dismiss()
                         manageImages()
                     }
@@ -792,68 +871,53 @@ class MainActivity : Activity() {
                 )
             }
         }
-        for ((i, image) in collection.images.withIndex()) {
-            val row =
-                LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-            val name =
-                Uri
-                    .parse(image.uri)
-                    .lastPathSegment
-                    .orEmpty()
-                    .substringAfterLast('/')
-                    .takeLast(32)
-            row.addView(
-                button(getString(R.string.collection_item, i + 1, name), i == collection.editIndex) {
-                    val current = state.collection ?: return@button
-                    if (applyCollectionEdit(current.edit(i))) dialog.dismiss()
-                }.apply {
-                    maxLines = 2
-                    ellipsize = android.text.TextUtils.TruncateAt.END
+        val rows =
+            GalleryRows(
+                this,
+                scroll,
+                body,
+                collection,
+                select = { index ->
+                    val current = state.collection
+                    if (current != null && current.images == collection.images && applyCollectionEdit(current.edit(index))) dialog.dismiss()
                 },
-                LinearLayout.LayoutParams(0, dp(56), 1f),
-            )
-            for (delta in listOf(-1, 1)) {
-                row.addView(
-                    button(if (delta < 0) "↑" else "↓", false) {
-                        val current = state.collection ?: return@button
-                        if (applyCollectionEdit(current.move(i, i + delta))) {
-                            dialog.dismiss()
-                            manageImages()
-                        }
-                    }.apply {
-                        isEnabled = i + delta in collection.images.indices
-                        contentDescription =
-                            getString(if (delta < 0) R.string.move_image_up else R.string.move_image_down, i + 1)
-                    },
-                    LinearLayout.LayoutParams(dp(44), dp(48)),
-                )
-            }
-            row.addView(
-                warningIcon(R.drawable.ic_delete, R.string.remove_image) {
-                    val current = state.collection ?: return@warningIcon
-                    val next = current.remove(i)
-                    if (next == null) {
+                remove = { index ->
+                    val current = state.collection
+                    if (current != null && current.images == collection.images && removeSource(current, index)) {
                         dialog.dismiss()
-                        clearSelection(R.string.selection_cleared)
-                    } else if (applyCollectionEdit(next)) {
-                        dialog.dismiss()
-                        manageImages()
+                        if (state.uri != null) manageImages()
                     }
-                }.apply { contentDescription = getString(R.string.remove_image_number, i + 1) },
-                LinearLayout.LayoutParams(dp(44), dp(48)),
+                },
+                move = { from, to ->
+                    val current = state.collection
+                    if (current != null && current.images == collection.images && from != to && to in current.images.indices &&
+                        applyCollectionEdit(current.move(from, to))
+                    ) {
+                        val y = scroll.scrollY
+                        dialog.dismiss()
+                        manageImages(true, y)
+                    }
+                },
             )
-            body.addView(row, spacing(-1, dp(60), 4))
-        }
-        body.addView(
-            button(getString(R.string.add_images), false) {
+        rows.attach(sorting)
+        val files =
+            button(getString(R.string.add_files), false) {
                 dialog.dismiss()
-                pick(true)
-            },
-        )
+                pick(true, files = true)
+            }
+        files.isEnabled = collection.images.size < ImageCollection.MAX_IMAGES
+        body.addView(files, -1, dp(48))
+        management = dialog
+        galleryRows = rows
+        dialog.setOnDismissListener {
+            rows.close()
+            if (management === dialog) {
+                management = null
+                galleryRows = null
+            }
+        }
         dialog.show()
+        scroll.post { scroll.scrollTo(0, offset) }
     }
 
     /** Stop a running or pending overlay, or request a new one. */
@@ -1150,8 +1214,9 @@ class MainActivity : Activity() {
             previousImage.alpha = if (previousImage.isEnabled) 1f else .45f
             nextImage.alpha = if (nextImage.isEnabled) 1f else .45f
         }
-        changeImage.text = collection?.let { getString(R.string.manage_images_count, it.editIndex + 1, it.images.size) }
-            ?: getString(R.string.change_image)
+        clearAll.visibility = if ((collection?.images?.size ?: 0) > 1) View.VISIBLE else View.INVISIBLE
+        addImages.isEnabled = (collection?.images?.size ?: 0) < ImageCollection.MAX_IMAGES
+        addImages.alpha = if (addImages.isEnabled) 1f else .4f
         clearImage.isEnabled = state.uri != null
         clearImage.alpha = if (clearImage.isEnabled) 1f else .45f
         resetCrop.isEnabled = state.uri != null
@@ -1268,6 +1333,10 @@ class MainActivity : Activity() {
 
     /** Invalidate asynchronous image work, shut down both executors, and detach the preview. */
     override fun onDestroy() {
+        galleryRows?.close()
+        management?.dismiss()
+        galleryRows = null
+        management = null
         cancelCollectionLoad()
         cancelSavedSetLoad()
         generation++

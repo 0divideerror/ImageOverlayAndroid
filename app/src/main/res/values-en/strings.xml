@@ -3,10 +3,9 @@
     <string name="description">Select an image and display it over other apps.</string>
     <string name="open_app_info">Open app info</string>
     <string name="app_info_error">Could not open app info</string>
-    <string name="change_image">Change image</string>
     <string name="select_image">Select image</string>
     <string name="show_overlay">Show overlay</string>
-    <string name="clear_selection">Clear selection</string>
+    <string name="clear_selection">Clear all images</string>
     <string name="selection_cleared">Image selection cleared</string>
     <string name="reset_crop">Reset crop</string>
     <string name="zoom_out">Zoom out</string>
@@ -113,13 +112,11 @@
     <string name="about_license_summary">PolyForm Noncommercial 1.0.0 with ImageOverlay supplemental terms. Personal use and noncommercial modification and redistribution within the permitted scope are allowed. Selling the app, distributing ad-supported derivatives or other commercial use or distribution requires separate written permission.\n\nUse or depiction of the app in videos, streams and articles is permitted even if that content itself is monetized. This does not permit monetizing the app itself.\n\nThis is a summary. The authoritative English terms are below.</string>
     <string name="about_license_full">Full license (authoritative English text)</string>
     <string name="about_license_unavailable">Could not read the bundled license. Refer to the LICENSE from the official distribution.</string>
-    <string name="image_actions">Image actions</string>
     <string name="manage_images">Manage images</string>
     <string name="previous_image">Previous image</string>
     <string name="next_image">Next image</string>
     <string name="preview_image_number">Editing image %1$d / %2$d</string>
     <string name="add_images">Add images</string>
-    <string name="manage_images_count">Manage images (%1$d/%2$d)</string>
     <string name="collection_limit">Select up to 16 images.</string>
     <string name="loading_collection">Checking images…</string>
     <string name="individual_pages">Pages by image</string>
@@ -133,4 +130,9 @@
     <string name="remove_image_number">Remove image %1$d</string>
     <string name="close_dialog">Close</string>
     <string name="collection_saved_count">%1$d images</string>
+    <string name="clear_all_images">Clear all</string>
+    <string name="sort_images">Reorder</string>
+    <string name="drag_image">Drag image %1$d</string>
+    <string name="image_thumbnail">Thumbnail for image %1$d</string>
+    <string name="add_files">Add from files</string>
 </resources>

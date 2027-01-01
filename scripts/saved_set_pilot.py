@@ -35,7 +35,7 @@ def baseline():
     adb.click("Save", dialog=True)
     adb.find("Preview pilot.", prefix=True)
     adb.click("Back")
-    adb.click("Clear selection")
+    adb.click("Remove image")
     adb.find("Tap to select an image")
     adb.click("My sets")
     adb.find("Save current set", enabled=False)

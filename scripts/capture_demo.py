@@ -429,7 +429,7 @@ def capture_my_sets():
         time.sleep(.5)
         screenshot("my-sets.png")
         tap_bounds(bounds("content-desc","戻る"))
-        tap_bounds(bounds("content-desc","画像の選択を解除"))
+        tap_bounds(bounds("content-desc","画像を除外"))
         assert_no_selection()
         press("マイセット")
         tap_bounds(bounds("content-desc","Reference Card のプレビュー",prefix=True))
@@ -441,14 +441,14 @@ def capture_my_sets():
         wait_prefs("demo set restored",lambda p: p.get("pageCuts")==expected["pageCuts"] and p.get("pageOverlap")==expected["pageOverlap"])
         time.sleep(1)
     render_gif(OUT/"my-sets.mp4","my-sets.gif")
-    tap_bounds(bounds("content-desc","画像の選択を解除"))
+    tap_bounds(bounds("content-desc","画像を除外"))
     assert_no_selection()
     bounds("content-desc","タップして画像を選択")
     screenshot("empty-preview.png")
     tap_bounds(bounds("content-desc","タップして画像を選択"))
     for _ in range(20):
         activities=shell("dumpsys activity activities").decode()
-        if any("documentsui" in line.lower() for line in activities.splitlines()
+        if any(ui_session.is_picker(line) for line in activities.splitlines()
                if "ResumedActivity" in line or "mResumedActivity" in line):
             break
         time.sleep(.5)
@@ -530,7 +530,7 @@ def gesture_picker_case():
     shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
     time.sleep(1)
     bounds("text","表示を終了")
-    l,t,r,b = bounds("content-desc","画像の選択を解除")
+    l,t,r,b = bounds("content-desc","画像を除外")
     tap((l+r)/2,(t+b)/2)
     assert_no_selection()
     bounds("text","オーバーレイ表示")
@@ -546,7 +546,7 @@ def gesture_picker_case():
     for _ in range(20):
         activities=shell("dumpsys activity activities").decode()
         resumed=[line for line in activities.splitlines() if "ResumedActivity" in line or "mResumedActivity" in line]
-        if any("documentsui" in line.lower() for line in resumed):
+        if any(ui_session.is_picker(line) for line in resumed):
             # Wait for a real interactive hierarchy; a resumed Activity alone can
             # still be blocked on provider initialization.
             if ui_session.active():
@@ -554,7 +554,7 @@ def gesture_picker_case():
                     break
                 continue
             picker = try_ui_hierarchy("/sdcard/picker.xml")
-            if picker is not None and any("documentsui" in n.get("package","").lower() and n.get("enabled")=="true" and n.get("clickable")=="true" for n in picker.iter("node")):
+            if picker is not None and any(ui_session.is_picker(n.get("package","")) and n.get("enabled")=="true" and n.get("clickable")=="true" for n in picker.iter("node")):
                 break
         time.sleep(.5)
     else:
@@ -641,14 +641,14 @@ def language_case():
     # Change the app language from its own UI and verify persistence across launch.
     tap_bounds(bounds("content-desc","言語 / Language：日本語"))
     press("English")
-    bounds("text", "Change image")
+    bounds("content-desc", "Add images")
     shell(f"am force-stop {PKG}")
     shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
-    bounds("text", "Change image")
+    bounds("content-desc", "Add images")
     bounds("content-desc", "Image crop preview")
     tap_bounds(bounds("content-desc","Language / 言語: English"))
     press("日本語")
-    bounds("text","画像を変更")
+    bounds("content-desc","画像を追加")
     print("PASS: in-app language switching and persistence")
     report_timing("language")
 
@@ -688,7 +688,7 @@ def saved_sets_case():
     wait_prefs("DemoSet saved with expected pages",lambda p: saved_cuts(p,"DemoSet")==saved_page_settings["pageCuts"])
     bounds("content-desc","DemoSet のプレビュー",prefix=True)
     tap_bounds(bounds("content-desc","戻る"))
-    tap_bounds(bounds("content-desc","画像の選択を解除"))
+    tap_bounds(bounds("content-desc","画像を除外"))
     assert_no_selection()
     press("マイセット")
     open_saved_preview("DemoSet")
@@ -719,7 +719,7 @@ def saved_sets_case():
     bounds("content-desc","DemoRenamed のプレビュー",prefix=True)
     shell("input keyevent KEYCODE_BACK")
     tap_bounds(bounds("content-desc","戻る"))
-    tap_bounds(bounds("content-desc","画像の選択を解除"))
+    tap_bounds(bounds("content-desc","画像を除外"))
     assert_no_selection()
     press("マイセット")
     open_saved_preview("DemoRenamed")
@@ -728,7 +728,7 @@ def saved_sets_case():
     bounds("text","画像を選択しました")
     wait_prefs("renamed set restores updated page layout",lambda p: p.get("pageCuts")==updated["pageCuts"])
     # A removed original is reported in the lazy detail preview; the card remains deletable.
-    tap_bounds(bounds("content-desc","画像の選択を解除"))
+    tap_bounds(bounds("content-desc","画像を除外"))
     assert_no_selection()
     shell(f"run-as {PKG} rm files/demo.png")
     press("マイセット")
@@ -775,18 +775,21 @@ def multi_image_case():
     bounds("text","編集中の画像 1 / 2")
     bounds("text","画像を選択しました")
     wait_prefs("first preview source restored",lambda p: p.get("uri")==uris[0] and p.get("collection","").startswith("c1|INDIVIDUAL|0|0|"))
-    press("画像の管理 (1/2)")
-    press("画像の管理")
-    tap_bounds(bounds("content-desc","画像 2を上へ"))
+    tap_bounds(bounds("content-desc","画像の管理"))
+    bounds("content-desc","画像 1のサムネイル")
+    tap_bounds(bounds("text","並び替え"))
+    l,t,r,b = bounds("content-desc","画像 2をドラッグ")
+    x,y,u,v = bounds("content-desc","画像 1をドラッグ")
+    swipe((l+r)/2,(t+b)/2,(x+u)/2,(y+v)/2)
     wait_prefs("collection reorder",lambda p: p.get("collection","").split(";")[1]==rows[1])
     # Edited source stays the same after reordering, but page order changes.
     shell("input keyevent KEYCODE_BACK")
-    bounds("text","画像の管理 (2/2)")
-    press("画像の管理 (2/2)")
-    press("画像の管理")
+    bounds("text","編集中の画像 2 / 2")
+    tap_bounds(bounds("content-desc","画像の管理"))
     tap_bounds(bounds("content-desc","複数画像の表示方法"))
     press("縦に連結して表示")
     wait_prefs("joined mode persisted",lambda p: p.get("collection","").startswith("c1|JOINED|"))
+    bounds("text","連結後のページ数：1")
     tap_bounds(bounds("content-desc","ページ数を増やす"))
     wait_prefs("joined two page layout",lambda p: p.get("collection","").split(";")[0].split("|")[4]=="0.5")
     shell("input keyevent KEYCODE_BACK")
@@ -802,7 +805,7 @@ def multi_image_case():
     assert base64.urlsafe_b64decode(record[2]+"="*(-len(record[2])%4)).decode()==saved["collection"]
     bounds("content-desc","MultiSet のプレビュー",prefix=True)
     tap_bounds(bounds("content-desc","戻る"))
-    tap_bounds(bounds("content-desc","画像の選択を解除"))
+    tap_bounds(bounds("text","全解除"))
     assert_no_selection()
     press("マイセット")
     open_saved_preview("MultiSet")
@@ -823,8 +826,14 @@ def multi_image_case():
     tap(int(geometry["x"])+int(geometry["width"])*.86,int(geometry["y"])+36+int(geometry["height"])-33)
     wait_prefs("joined page navigation",lambda p: p.get("collection","").split(";")[0].split("|")[3]=="1")
     shell(f"am start -W -n {PKG}/io.github.zerodivideerror.imageoverlay.MainActivity")
-    press("表示を終了")
-    tap_bounds(bounds("content-desc","画像の選択を解除"))
+    # The floating image covers the center of the stop button after the drag above.
+    left,top,right,bottom = bounds("text","表示を終了",enabled=True)
+    tap(right-(right-left)//10,(top+bottom)//2)
+    bounds("text","オーバーレイ表示",enabled=True)
+    tap_bounds(bounds("content-desc","画像を除外"))
+    wait_prefs("current image removed, set retained",lambda p: p.get("uri")==uris[1] and p.get("savedSets")==saved["savedSets"])
+    bounds("text","画像を選択しました")
+    tap_bounds(bounds("content-desc","画像を除外"))
     assert_no_selection()
     print("PASS: multi-image reorder, joined page layout, My Sets, overlay and page navigation")
     report_timing("multi-image")

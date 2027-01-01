@@ -206,3 +206,6 @@ internal fun unusedCollectionGrants(
     active: Set<String>,
     saved: List<Set<String>>,
 ): Set<String> = previous.filterNot { it in active || saved.any { references -> it in references } }.toSet()
+
+/** Maximum additional sources for both system pickers. One free slot means single selection. */
+internal fun pickerCapacity(selected: Int): Int = ImageCollection.MAX_IMAGES - selected.coerceIn(0, ImageCollection.MAX_IMAGES)
