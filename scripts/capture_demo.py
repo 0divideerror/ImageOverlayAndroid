@@ -659,7 +659,7 @@ def open_saved_preview(name):
     previous = bounds("content-desc", label, prefix=True, enabled=True)
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
-        windows = shell("dumpsys window windows").decode()
+        windows = shell("dumpsys window").decode()
         focus = next((line for line in windows.splitlines() if "mCurrentFocus=" in line), "")
         if PKG in focus and "MySetsActivity" in focus:
             current = bounds("content-desc", label, prefix=True, enabled=True)

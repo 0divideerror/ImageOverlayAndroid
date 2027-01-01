@@ -29,9 +29,10 @@ class DeviceTransitionTests(unittest.TestCase):
     def test_moving_card_is_tapped_once_only_after_window_focus(self, sleep):
         focused = f"mCurrentFocus=Window{{id u0 {demo.PKG}/.MySetsActivity}}".encode()
         stable = (48, 365, 516, 402)
-        with mock.patch.object(demo, "shell", side_effect=[b"mCurrentFocus=null", focused, focused]), \
+        with mock.patch.object(demo, "shell", side_effect=[b"mCurrentFocus=null", focused, focused]) as dump, \
              mock.patch.object(demo, "bounds", side_effect=[(0, 0, 200, 120), stable, stable]), \
              mock.patch.object(demo, "tap_bounds") as tap:
             demo.open_saved_preview("receipt")
             tap.assert_called_once_with(stable)
+            dump.assert_called_with("dumpsys window")
             self.assertEqual(sleep.call_count, 2)
