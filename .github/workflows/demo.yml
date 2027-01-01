@@ -9,7 +9,7 @@ on:
       - 'scripts/publish_demo.py'
       - 'scripts/build_demo_browser.sh'
       - 'scripts/demo-browser/**'
-      - 'docs/usage.*.md'
+      - 'scripts/capture_demo.py'
 
 concurrency:
   group: imageoverlay-demo
@@ -83,6 +83,7 @@ jobs:
     permissions:
       contents: write
       actions: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,7 +92,7 @@ jobs:
         with:
           name: ImageOverlay-demo
           path: docs/demo/
-      - name: Update README with recorded demo
+      - name: Open a demo publication PR
         env:
           GH_TOKEN: ${{ github.token }}
           RECORDED_COMMIT: ${{ github.sha }}
@@ -105,8 +106,13 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add README.md README.en.md docs/usage.ja.md docs/usage.en.md docs/demo/
           if ! git diff --cached --quiet; then
+            branch="automation/demo-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            git switch -c "$branch"
             git commit -m "docs: publish recorded Android demo"
-            git push origin HEAD:develop
-            gh workflow run android.yml --ref develop
+            git push origin "HEAD:refs/heads/$branch"
+            gh pr create --base develop --head "$branch" --title "docs: publish recorded Android demo" --body "Generated from verified capture at $RECORDED_COMMIT. Review the generated README, usage guides and media before merging."
+            # GITHUB_TOKEN-created PRs do not start normal PR workflows.
+            gh workflow run android.yml --ref "$branch"
+            gh workflow run formal.yml --ref "$branch"
           fi
 
