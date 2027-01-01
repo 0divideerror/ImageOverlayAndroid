@@ -12,7 +12,7 @@
 3. mainへの昇格時に正式版の候補を確認し、毎日21時17分にも再確認する。準備済みのmainで署名用Android CIを起動する。タグ作成だけでは公開されない。失敗時は原因を直して再検証する。タグは移動しない。
 4. 署名処理はmainのコードだけを使用する。検証済みrunと試行番号に限定して未署名APKを取得し、アプリID、版、監査結果を検証する。署名済みAPKを再監査後、GitHub Releaseへ登録する。配布ジョブは直列化し、既に配布した番号以下の後着ビルドを拒否する。既存鍵をローテーションしない。
 5. 署名監査の更新が必要な場合はmainに信頼済みポリシーだけを先行反映できる。`Sign verified distribution` の手動実行には検証済みdevelopのrun IDと最新attemptを指定する。mainや古いdevelopのrun、未通過の品質ゲートは拒否する。両系列で更新確認用の権限と非公開Activityを含む同一の厳格な監査を実行し、秘密鍵を候補コードに渡さない。
-6. developの署名・再監査・Release登録が成功した後、独立したPagesジョブで署名済みPreview APK・preview.json・日英のダウンロードリンクだけを公開サイトへ反映する。SHA-256、単調増加するversionCode、固定のファイル名を検証し、4ファイルを1コミットで通常pushする。プレビュー配布は正式版と既存APKを変更しない。正式版配布では署名済みAPK、latest.json、日英のダウンロードリンクとリリースノートを一括更新し、プレビューは変更しない。両系列のサイト更新は直列化する。Pages用の `PAGES_PUBLISH_TOKEN` は `imageoverlay-site` のContents書込だけを許可するfine-grained PATを使用し、署名鍵や候補コードに渡さない。失敗時は署名をやり直さずPagesジョブのみ再実行する。
+6. developの署名・再監査・Release登録が成功した後、独立したPagesジョブで署名済みPreview APK・preview.json・日英のダウンロードリンクだけを公開サイトへ反映する。SHA-256、単調増加するversionCode、固定のファイル名を検証し、4ファイルを1コミットで通常pushする。プレビュー配布は正式版と既存APKを変更しない。正式版配布では署名済みAPK、latest.json、日英のダウンロードリンク、リリースノート、release-history.jsonの履歴を一括更新し、プレビューは変更しない。両系列のサイト更新は直列化する。Pages用の `PAGES_PUBLISH_TOKEN` は `imageoverlay-site` のContents書込だけを許可するfine-grained PATを使用し、署名鍵や候補コードに渡さない。失敗時は署名をやり直さずPagesジョブのみ再実行する。
 7. Driveへの転送はGitHubとは別工程。対応するフォルダへAPKとノートを先に配置し、照合後に同系列のJSONを更新する。鍵や監査ログを配布フォルダへ置かない。
 
 ## Upgrade check
