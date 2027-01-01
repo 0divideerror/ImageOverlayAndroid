@@ -26,6 +26,9 @@ jobs:
       contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event)) ||
       (github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event == 'workflow_dispatch' &&
       github.event.workflow_run.display_title == 'Prepared stable distribution'))))
+    outputs:
+      channel: ${{ steps.distribution.outputs.channel }}
+      artifact: ${{ steps.distribution.outputs.artifact }}
     concurrency:
       group: imageoverlay-distribution
       cancel-in-progress: false
@@ -72,15 +75,71 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose signed.apk
           python3 scripts/distribution.py audit signed
-      - name: Publish to the private repository
+      - name: Publish verified GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/distribution.py publish
+      - name: Identify verified distribution
+        id: distribution
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          verified = json.loads(Path("verified.json").read_text())
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("channel=" + verified["branch"], file=output)
+              print("artifact=distribution-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"], file=output)
+          PY
       - uses: actions/upload-artifact@v4
         with:
-          name: distribution-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.distribution.outputs.artifact }}
           path: |
             stable/
             preview/
             audit/
 
+
+  publish-preview-pages:
+    name: Publish verified preview to Pages
+    needs: sign
+    if: needs.sign.outputs.channel == 'develop'
+    concurrency:
+      group: imageoverlay-preview-pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: trusted
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.sign.outputs.artifact }}
+          path: distribution
+      - uses: actions/checkout@v4
+        with:
+          repository: 0divideerror/imageoverlay-site
+          ref: main
+          token: ${{ secrets.PAGES_PUBLISH_TOKEN }}
+          path: site
+      - name: Verify and stage preview-only Pages changes
+        run: python3 trusted/scripts/publish_preview_pages.py --artifact distribution --site site
+      - name: Commit and publish the preview
+        working-directory: site
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -- preview.json index.html en/index.html 'ImageOverlay-*-preview-*.apk'
+          if git diff --cached --quiet; then
+            echo "Preview already published"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Publish verified preview APK'
+          git push origin HEAD:main
