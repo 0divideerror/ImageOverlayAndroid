@@ -11,6 +11,33 @@ class ImageCollectionTest {
     private val b = "content://image/b"
     private val c = "content://image/c"
 
+    /** A reversal must cross the opposite threshold; skipped rows and both list edges are bounded. */
+    @Test fun `drag slot ignores jitter and catches fast movements in both directions`() {
+        assertEquals(0, dragSlot(.55f, 0, 4))
+        assertEquals(1, dragSlot(.57f, 0, 4))
+        assertEquals(1, dragSlot(.45f, 1, 4))
+        assertEquals(0, dragSlot(.43f, 1, 4))
+        assertEquals(4, dragSlot(10f, 0, 4))
+        assertEquals(0, dragSlot(-2f, 4, 4))
+        assertEquals(0, dragSlot(10f, 0, 0))
+    }
+
+    /** Every animated slot must match the order produced by removing and reinserting the source. */
+    @Test fun `preview displacements match every possible drop for up to sixteen images`() {
+        for (count in 1..ImageCollection.MAX_IMAGES) {
+            val indices = 0 until count
+            for (from in indices) {
+                for (to in indices) {
+                    val expected = indices.toMutableList()
+                    expected.add(to, expected.removeAt(from))
+                    for (index in indices) {
+                        assertEquals(expected.indexOf(index), displacedSlot(index, from, to))
+                    }
+                }
+            }
+        }
+    }
+
     /** Edge taps and horizontal swipes turn one image without stealing edits, pans or vertical scrolling. */
     @Test fun `preview taps and swipes respect direction thresholds and editor ownership`() {
         assertEquals(-1, previewStep(.25f, 0f, 0f, true, false))

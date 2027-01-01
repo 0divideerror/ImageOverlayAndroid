@@ -794,10 +794,7 @@ class MainActivity : Activity() {
     }
 
     /** List selected images in display order, with independent editing, movement, deletion and presentation controls. */
-    private fun manageImages(
-        sorting: Boolean = false,
-        offset: Int = 0,
-    ) {
+    private fun manageImages() {
         galleryRows?.close()
         management?.dismiss()
         val collection = state.collection ?: return
@@ -812,7 +809,7 @@ class MainActivity : Activity() {
                 .Builder(this)
                 .setTitle(R.string.manage_images)
                 .setView(scroll)
-                .setNegativeButton(if (sorting) R.string.done_sorting else R.string.close_dialog, null)
+                .setNegativeButton(R.string.close_dialog, null)
                 .create()
         val rows =
             GalleryRows(
@@ -831,19 +828,13 @@ class MainActivity : Activity() {
                         if (state.uri != null) manageImages()
                     }
                 },
-                move = { from, to ->
+                move = { snapshot, from, to ->
                     val current = state.collection
-                    if (current != null && current.images == collection.images && from != to && to in current.images.indices &&
-                        applyCollectionEdit(current.move(from, to))
-                    ) {
-                        val y = scroll.scrollY
-                        dialog.dismiss()
-                        manageImages(true, y)
-                    }
+                    current != null && current.images == snapshot.images && applyCollectionEdit(current.move(from, to))
                 },
             )
-        rows.attach(sorting) { active ->
-            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setText(if (active) R.string.done_sorting else R.string.close_dialog)
+        rows.attach {
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setText(R.string.done_sorting)
         }
         val files =
             button(getString(R.string.add_files), false) {
@@ -862,7 +853,6 @@ class MainActivity : Activity() {
             }
         }
         dialog.show()
-        scroll.post { scroll.scrollTo(0, offset) }
     }
 
     /** Stop a running or pending overlay, or request a new one. */
