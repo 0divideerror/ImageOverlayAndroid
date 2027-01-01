@@ -356,10 +356,7 @@ class MainActivity : Activity() {
                 text = getString(R.string.touch_through)
                 setTextColor(ink)
                 isChecked = state.passThrough
-                setOnCheckedChangeListener {
-                    _,
-                    checked,
-                    ->
+                setOnCheckedChangeListener { _, checked ->
                     if (!syncing) {
                         state.passThrough = checked
                         if (checked) requestNotifications()
@@ -936,9 +933,7 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             try {
                 startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), 101)
-            } catch (
-                e: Exception,
-            ) {
+            } catch (e: Exception) {
                 pendingShow = false
                 updateOverlayToggle()
                 Toast.makeText(this, getString(R.string.settings_error), Toast.LENGTH_LONG).show()
@@ -968,9 +963,7 @@ class MainActivity : Activity() {
             updateOverlayToggle()
             startForegroundService(Intent(this, OverlayService::class.java).setAction(OverlayService.SHOW))
             setStatus(R.string.overlay_starting)
-        } catch (
-            e: Exception,
-        ) {
+        } catch (e: Exception) {
             startRequested = false
             updateOverlayToggle()
             Toast.makeText(this, getString(R.string.start_error), Toast.LENGTH_LONG).show()
