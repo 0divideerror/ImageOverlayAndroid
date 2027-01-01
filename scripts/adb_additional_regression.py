@@ -248,6 +248,7 @@ def editor_regressions():
     click("Reset crop")
     wait_state("crop reset preserves layout", lambda s: s["crop"] == [0, 0, 0, 0]
                and s["cuts"] == before["cuts"] and s["overlap"] == 20)
+    find("Reset crop", enabled=False)
     click("Increase page count")
     find("3 pages")
     wait_state("page count increases", lambda s: len(s["cuts"].split(",")) == 2

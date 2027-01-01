@@ -10,6 +10,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewTreeObserver
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -30,14 +31,15 @@ internal class GalleryRows(
     private val body: LinearLayout,
     private var collection: ImageCollection,
     private val select: (ImageCollection, Int) -> Unit,
-    private val remove: (ImageCollection, Int) -> Unit,
+    private val remove: (ImageCollection, Int) -> Boolean,
     private val move: (ImageCollection, Int, Int) -> Boolean,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var pendingHold: Runnable? = null
     private val rows = mutableListOf<LinearLayout>()
-    private val modes = mutableListOf<(Boolean) -> Unit>()
-    private val thumbs = mutableListOf<ImageView>()
+    private val modes = mutableMapOf<LinearLayout, (Boolean) -> Unit>()
+    private val thumbs = mutableMapOf<LinearLayout, ImageView>()
+    private var pendingLayout: ViewTreeObserver.OnPreDrawListener? = null
     private val closed = AtomicBoolean()
     private val worker = ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(ImageCollection.MAX_IMAGES))
     private var source = -1
@@ -46,7 +48,7 @@ internal class GalleryRows(
     private var grabOffset = 0f
     private val location = IntArray(2)
     private val destinations = mutableMapOf<LinearLayout, Int>()
-    private val renumber = mutableListOf<() -> Unit>()
+    private val renumber = mutableMapOf<LinearLayout, () -> Unit>()
     private val easing = android.view.animation.DecelerateInterpolator(1.5f)
     private val autoScroll = Runnable { track() }
 
@@ -59,7 +61,7 @@ internal class GalleryRows(
         if (active || closed.get() || collection.images.size < 2) return false
         active = true
         hint.setText(R.string.sort_images)
-        modes.forEach { it(true) }
+        modes.values.forEach { it(true) }
         onModeChange(true)
         return true
     }
@@ -69,7 +71,7 @@ internal class GalleryRows(
         if (!active || closed.get()) return
         active = false
         hint.setText(R.string.sort_hint)
-        modes.forEach { it(false) }
+        modes.values.forEach { it(false) }
         onModeChange(false)
     }
 
@@ -98,6 +100,7 @@ internal class GalleryRows(
                 object : LinearLayout(host) {
                     /** Own the whole gesture, except a tap on the normal-mode remove button. */
                     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                        if (pendingLayout != null) return true
                         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                             val trash = getChildAt(2)
                             removeGesture = !active && trash.visibility == View.VISIBLE && event.x >= trash.left && event.x < trash.right
@@ -125,7 +128,7 @@ internal class GalleryRows(
                     setImageResource(android.R.drawable.ic_menu_gallery)
                 }
             row.addView(thumb, host.dp(48), host.dp(52))
-            thumbs.add(thumb)
+            thumbs[row] = thumb
             thumbnail(thumb, image.uri)
             val name =
                 android.net.Uri
@@ -150,10 +153,10 @@ internal class GalleryRows(
                     setImageResource(R.drawable.ic_delete)
                     setColorFilter(0xFF9D3D39.toInt())
                     setBackgroundColor(Color.TRANSPARENT)
-                    setOnClickListener { if (!active) remove(collection, rows.indexOf(row)) }
+                    setOnClickListener { if (!active) removeCard(row) }
                 }
             val handle = dragHandle(row)
-            renumber.add {
+            renumber[row] = {
                 val number = rows.indexOf(row) + 1
                 label.text = host.getString(R.string.collection_item, number, name)
                 thumb.contentDescription = host.getString(R.string.image_thumbnail, number)
@@ -177,9 +180,9 @@ internal class GalleryRows(
                 label.setOnLongClickListener { beginSorting() }
             }
             showMode(false)
-            modes.add(::showMode)
+            modes[row] = ::showMode
         }
-        renumber.forEach { it() }
+        renumber.values.forEach { it() }
         rows.forEach { styleCard(it) }
     }
 
@@ -196,7 +199,7 @@ internal class GalleryRows(
             val bitmap = runCatching { loadImage(context, uri, 160) }.getOrNull() ?: return@execute
             main.post {
                 val image = reference.get()
-                if (dismissed.get() || image == null) bitmap.recycle() else image.setImageBitmap(bitmap)
+                if (dismissed.get() || image == null || image.tag == false) bitmap.recycle() else image.setImageBitmap(bitmap)
             }
         }
     }
@@ -438,7 +441,7 @@ internal class GalleryRows(
         if (closed.get() || from !in rows.indices || to !in rows.indices || from == to || !move(collection, from, to)) return false
         collection = collection.move(from, to)
         rows.add(to, rows.removeAt(from))
-        renumber.forEach { it() }
+        renumber.values.forEach { it() }
         return true
     }
 
@@ -465,14 +468,61 @@ internal class GalleryRows(
         endSorting()
     }
 
+    /** Remove only the requested view after persistence succeeds; surviving thumbnails are never reloaded. */
+    private fun removeCard(row: LinearLayout) {
+        if (closed.get() || pendingLayout != null || active) return
+        val index = rows.indexOf(row)
+        if (index !in rows.indices || !remove(collection, index)) return
+        val next = collection.remove(index) ?: return // Last image closes the management dialog.
+        collection = next
+        val before = rows.associateWith { it.y - scroll.scrollY }
+        rows.forEach { it.animate().cancel() }
+        thumbs.remove(row)?.let {
+            it.tag = false
+            it.setImageDrawable(null)
+        }
+        modes.remove(row)
+        renumber.remove(row)
+        destinations.remove(row)
+        rows.remove(row)
+        body.removeView(row)
+        hint.visibility = if (rows.size > 1) View.VISIBLE else View.GONE
+        renumber.values.forEach { it() }
+        rows.forEach { styleCard(it) }
+
+        // Spacing and the viewport may change after the removal. Restore each visible
+        // position before the next frame is drawn, then animate to the new layout.
+        val listener =
+            ViewTreeObserver.OnPreDrawListener {
+                cancelPendingLayout()
+                if (!closed.get()) {
+                    rows.forEachIndexed { slot, survivor ->
+                        survivor.y = before.getValue(survivor) + scroll.scrollY
+                        animateRow(survivor, slot, 180)
+                    }
+                }
+                true
+            }
+        pendingLayout = listener
+        body.viewTreeObserver.addOnPreDrawListener(listener)
+    }
+
+    /** Remove a pending layout animation when the dialog closes or the next frame arrives. */
+    private fun cancelPendingLayout() {
+        val listener = pendingLayout ?: return
+        pendingLayout = null
+        if (body.viewTreeObserver.isAlive) body.viewTreeObserver.removeOnPreDrawListener(listener)
+    }
+
     /** Drop image references and pending work on every exit path. */
     fun close() {
         if (!closed.compareAndSet(false, true)) return
         cancelHold()
+        cancelPendingLayout()
         finishDrag(false)
         rows.forEach { it.animate().cancel() }
         worker.shutdownNow()
-        thumbs.forEach { it.setImageDrawable(null) }
+        thumbs.values.forEach { it.setImageDrawable(null) }
         thumbs.clear()
     }
 }

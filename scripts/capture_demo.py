@@ -97,18 +97,18 @@ def device_bounds(attr, value, **filters):
         PROFILE["hierarchy_seconds"] += time.monotonic() - started
 
 
-def bounds(attr, value, prefix=False, clickable=False, enabled=False, focused=False):
+def bounds(attr, value, prefix=False, clickable=False, enabled=None, focused=False):
     """Poll the accessibility hierarchy for the matching attribute and return its screen bounds."""
     if ui_session.active():
         return device_bounds(attr, value, prefix=prefix, clickable=clickable,
-                             enabled=True if enabled else None, focused=focused)
+                             enabled=enabled, focused=focused)
     for _ in range(6):
         root = try_ui_hierarchy()
         if root is None:
             time.sleep(1)
             continue
         for node in root.iter("node"):
-            if (node.get(attr,"").startswith(value) if prefix else node.get(attr)==value) and (not clickable or node.get("clickable")=="true") and (not enabled or node.get("enabled")=="true") and (not focused or node.get("focused")=="true"):
+            if (node.get(attr,"").startswith(value) if prefix else node.get(attr)==value) and (not clickable or node.get("clickable")=="true") and (enabled is None or node.get("enabled")==str(enabled).lower()) and (not focused or node.get("focused")=="true"):
                 return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
         time.sleep(1)
     raise RuntimeError(f"UI element not found: {value}; visible UI: " + str([(n.get("text"), n.get("content-desc"), n.get("enabled")) for n in (root.iter("node") if root is not None else ()) if n.get("text") or n.get("content-desc")]))
@@ -311,6 +311,7 @@ def capture_gesture_demo():
     try:
         if not E2E_ONLY:
             time.sleep(1.5)
+        bounds("content-desc","トリミングを解除",enabled=False)
         marks["crop_start"]=time.monotonic()-started
         # Read the live rectangle immediately before the gesture (configuration
         # updates on slow CI emulators can lag behind the first hierarchy dump).
@@ -320,6 +321,7 @@ def capture_gesture_demo():
         center_x=(l+r)/2
         swipe(center_x,image_top,center_x,image_top+260*scale)
         cropped=wait_prefs("Crop did not change",lambda p: float(p.get("top",0))>.10)
+        bounds("content-desc","トリミングを解除",enabled=True)
         # Use persisted crop, not an assumed exact number of gesture pixels.
         marks["pages_start"]=time.monotonic()-started
         for _ in range(2):
@@ -877,12 +879,27 @@ def multi_image_case():
             break
         assert time.monotonic()<deadline, "card did not land before deletion"
         time.sleep(.05)
+    def focused_window():
+        """Capture the actual focused window identity, which must survive card removal."""
+        return next(line.strip() for line in shell("dumpsys window").decode().splitlines() if "mCurrentFocus=" in line)
+    window=focused_window()
+    assert PKG in window
     tap_bounds(bounds("content-desc","画像 1を除外",enabled=True))
     wait_prefs("current image removed, set retained",lambda p: p.get("uri")==uris[1] and p.get("savedSets")==saved["savedSets"])
-    press("閉じる")
-    bounds("text","画像を選択しました")
-    tap_bounds(bounds("content-desc","画像を除外"))
+    bounds("text","画像 1：multi-b.png")
+    assert focused_window()==window, "management window was recreated after removal"
+    # Wait for the card and its remove button to settle before selecting the final one.
+    deadline=time.monotonic()+5
+    while True:
+        before=bounds("content-desc","画像 1を除外",enabled=True)
+        time.sleep(.20)
+        after=bounds("content-desc","画像 1を除外",enabled=True)
+        if before==after:
+            break
+        assert time.monotonic()<deadline, "remaining card did not settle"
+    tap_bounds(after)
     assert_no_selection()
+    bounds("content-desc","タップして画像を選択")
     print("PASS: multi-image reorder, joined page layout, My Sets, overlay and page navigation")
     report_timing("multi-image")
 
