@@ -3,7 +3,7 @@ name: Formal specification (Lean 4)
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, develop]
     paths:
       - 'formal/**'
       - 'docs/specification.md'
