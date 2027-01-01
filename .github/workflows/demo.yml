@@ -31,7 +31,7 @@ jobs:
       - name: Read Gradle version
         id: gradle-version
         run: echo "version=$(cat gradle-version.txt)" >> "$GITHUB_OUTPUT"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: ${{ steps.gradle-version.outputs.version }}
       - name: Build preview app
