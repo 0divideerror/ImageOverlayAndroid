@@ -1,7 +1,6 @@
 package io.github.zerodivideerror.imageoverlay
 
 import android.Manifest
-import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -29,7 +28,7 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 
-class MainActivity : Activity() {
+class MainActivity : ThemedActivity() {
     private lateinit var state: OverlayState
     private var automaticUpdate: UpdateCheck? = null
     private var automaticNotice: android.app.AlertDialog? = null
@@ -101,17 +100,18 @@ class MainActivity : Activity() {
             java.util.concurrent.TimeUnit.MILLISECONDS,
             java.util.concurrent.LinkedBlockingQueue(),
         )
-    private val bg = 0xFFF6F7F3.toInt()
-    private val ink = 0xFF162B25.toInt()
-    private val green = 0xFF335E55.toInt()
-    private val stopRed = 0xFF9D3D39.toInt()
-    private val warningYellow = 0xFFF2D58C.toInt()
-    private val warningInk = 0xFF543A08.toInt()
-
-    /** Apply the persisted app locale before Android inflates activity resources. */
-    override fun attachBaseContext(base: android.content.Context) {
-        super.attachBaseContext(AppLanguage.localized(base))
-    }
+    private val bg: Int
+        get() = palette.background
+    private val ink: Int
+        get() = palette.ink
+    private val green: Int
+        get() = palette.accent
+    private val stopRed: Int
+        get() = palette.danger
+    private val warningYellow: Int
+        get() = palette.warning
+    private val warningInk: Int
+        get() = palette.onWarning
 
     /** Build the editor screen, wire controls, and restore any pending overlay request. */
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -145,7 +145,7 @@ class MainActivity : Activity() {
         heading.addView(label(getString(R.string.app_name), 30, true), LinearLayout.LayoutParams(0, -2, 1f))
         val languageButton =
             ImageButton(this).apply {
-                background = rounded(0xFFE4EBE4.toInt(), 12)
+                background = rounded(palette.surface, 12)
                 setImageResource(R.drawable.ic_language)
                 setColorFilter(green)
                 setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -155,6 +155,18 @@ class MainActivity : Activity() {
                 setOnClickListener { chooseLanguage() }
             }
         heading.addView(languageButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
+        val themeButton =
+            ImageButton(this).apply {
+                background = rounded(palette.surface, 12)
+                setImageResource(R.drawable.ic_theme)
+                setColorFilter(green)
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = getString(R.string.theme_current, themeName(AppTheme.choice(this@MainActivity)))
+                tooltipText = contentDescription
+                setOnClickListener { chooseTheme() }
+            }
+        heading.addView(themeButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
         body.addView(heading)
         body.addView(label(getString(R.string.description), 14))
         status = label("", 13)
@@ -169,7 +181,7 @@ class MainActivity : Activity() {
         body.addView(overlayToggle, spacing(-1, dp(56), 8))
         preview =
             CropPreview(this).apply {
-                background = rounded(0xFFE5EAE5.toInt(), 16)
+                background = rounded(palette.preview, 16)
                 clipToOutline = true
                 setOnClickListener { if (state.uri == null) pick() }
                 onCropCommitted = { crop ->
@@ -191,7 +203,7 @@ class MainActivity : Activity() {
         val gallery =
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = rounded(0xFFE5EAE5.toInt(), 16)
+                background = rounded(palette.preview, 16)
                 clipToOutline = true
             }
         body.addView(gallery, spacing(-1, -2, 14))
@@ -222,6 +234,7 @@ class MainActivity : Activity() {
                     override fun performClick(): Boolean = super.performClick()
                 }.apply {
                     setImageResource(icon)
+                    // Preserve the two-tone glyph and its background over arbitrary source images.
                     setBackgroundColor(Color.TRANSPARENT)
                     contentDescription = getString(description)
                     setOnClickListener { click() }
@@ -542,6 +555,37 @@ class MainActivity : Activity() {
                 val choice = choices[index]
                 if (choice != AppLanguage.choice(this)) {
                     AppLanguage.save(this, choice)
+                    recreate()
+                }
+            }.setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Map stable theme identifiers to translated labels. */
+    private fun themeName(choice: ThemeChoice): String =
+        getString(
+            when (choice) {
+                ThemeChoice.SYSTEM -> R.string.theme_system
+                ThemeChoice.LIGHT -> R.string.theme_light
+                ThemeChoice.DARK -> R.string.theme_dark
+                ThemeChoice.HIGH_CONTRAST -> R.string.theme_high_contrast
+            },
+        )
+
+    /** Choose one appearance with a checked radio item, then rebuild the editor without changing saved edits. */
+    private fun chooseTheme() {
+        val choices = ThemeChoice.entries
+        android.app.AlertDialog
+            .Builder(this)
+            .setTitle(R.string.theme_settings)
+            .setSingleChoiceItems(
+                choices.map { themeName(it) }.toTypedArray(),
+                choices.indexOf(AppTheme.choice(this)),
+            ) { dialog, index ->
+                dialog.dismiss()
+                val choice = choices[index]
+                if (choice != AppTheme.choice(this)) {
+                    AppTheme.save(this, choice)
                     recreate()
                 }
             }.setNegativeButton(android.R.string.cancel, null)
@@ -898,8 +942,13 @@ class MainActivity : Activity() {
         for (toggle in listOf(overlayToggle, bottomOverlayToggle)) {
             toggle.setText(if (active) R.string.stop_overlay else R.string.show_overlay)
             (toggle.background as? GradientDrawable)?.setColor(if (active) stopRed else green)
+            toggle.setTextColor(if (active) palette.onDanger else palette.onAccent)
             toggle.isEnabled = enabled
-            toggle.alpha = if (enabled) 1f else .45f
+            toggle.alpha = if (enabled || palette.highContrast) 1f else .45f
+            if (!enabled && palette.highContrast) {
+                (toggle.background as? GradientDrawable)?.setColor(palette.surface)
+                toggle.setTextColor(palette.disabled)
+            }
         }
     }
 
@@ -1124,7 +1173,7 @@ class MainActivity : Activity() {
         zoomMinus.isEnabled = bitmap != null && previewZoom > 1.001f
         zoomPlus.isEnabled = bitmap != null && previewZoom < PreviewTransform.MAX_ZOOM - .001f
         zoomReset.isEnabled = zoomMinus.isEnabled
-        for (b in listOf(zoomMinus, zoomPlus, zoomReset)) b.alpha = if (b.isEnabled) 1f else .45f
+        for (b in listOf(zoomMinus, zoomPlus, zoomReset)) b.alpha = if (b.isEnabled || palette.highContrast) 1f else .45f
     }
 
     /** Rebuild evenly spaced pages at the requested count while preserving the overlap percentage. */
@@ -1155,8 +1204,8 @@ class MainActivity : Activity() {
         if (overlapSeek.progress != layout.overlapPercent) overlapSeek.progress = layout.overlapPercent
         pageMinus.isEnabled = state.uri != null && layout.count > 1
         pagePlus.isEnabled = state.uri != null && layout.count < PageLayout.MAX_PAGES
-        pageMinus.alpha = if (pageMinus.isEnabled) 1f else .45f
-        pagePlus.alpha = if (pagePlus.isEnabled) 1f else .45f
+        pageMinus.alpha = if (pageMinus.isEnabled || palette.highContrast) 1f else .45f
+        pagePlus.alpha = if (pagePlus.isEnabled || palette.highContrast) 1f else .45f
         selectionActions.visibility = if (state.uri != null) View.VISIBLE else View.GONE
         val collection = state.multiCollection
         val multiple = (collection?.images?.size ?: 0) > 1
@@ -1174,17 +1223,19 @@ class MainActivity : Activity() {
         }
         clearAll.visibility = if (multiple) View.VISIBLE else View.INVISIBLE
         addImages.isEnabled = (collection?.images?.size ?: 0) < ImageCollection.MAX_IMAGES
-        addImages.alpha = if (addImages.isEnabled) 1f else .4f
+        addImages.alpha = if (addImages.isEnabled || palette.highContrast) 1f else .4f
         clearImage.isEnabled = state.uri != null
-        clearImage.alpha = if (clearImage.isEnabled) 1f else .45f
+        clearImage.alpha = if (clearImage.isEnabled || palette.highContrast) 1f else .45f
         updateCropReset()
+        if (palette.highContrast) addImages.setColorFilter(if (addImages.isEnabled) green else palette.disabled)
         updateOverlayToggle()
     }
 
     /** Offer reset only when the active image has nonzero crop insets. */
     private fun updateCropReset() {
         resetCrop.isEnabled = state.uri != null && state.crop != Crop()
-        resetCrop.alpha = if (resetCrop.isEnabled) 1f else .30f
+        resetCrop.alpha = if (resetCrop.isEnabled || palette.highContrast) 1f else .30f
+        if (palette.highContrast) resetCrop.setColorFilter(if (resetCrop.isEnabled) green else palette.disabled)
     }
 
     /** Adapt SeekBar callbacks into user-only value changes and a separate finalization callback. */
@@ -1228,6 +1279,7 @@ class MainActivity : Activity() {
         r: Int,
     ) = GradientDrawable().apply {
         setColor(color)
+        if (palette.highContrast) setStroke(dp(1), palette.outline)
         cornerRadius = dp(r).toFloat()
     }
 
@@ -1240,8 +1292,14 @@ class MainActivity : Activity() {
         text = t
         isAllCaps = false
         textSize = 16f
-        setTextColor(if (primary) Color.WHITE else green)
-        background = rounded(if (primary) green else 0xFFE4EBE4.toInt(), 12)
+        val foreground = if (primary) palette.onAccent else green
+        setTextColor(
+            android.content.res.ColorStateList(
+                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+                intArrayOf(if (palette.highContrast) palette.disabled else foreground, foreground),
+            ),
+        )
+        background = rounded(if (primary) green else palette.surface, 12)
         setOnClickListener { action() }
     }
 

@@ -1,7 +1,5 @@
 package io.github.zerodivideerror.imageoverlay
 
-import android.app.Activity
-import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -15,19 +13,17 @@ import android.widget.Switch
 import android.widget.TextView
 
 /** Manual update checks, update preferences, and access to the public distribution site. */
-class UpdateActivity : Activity() {
-    private val bg = 0xFFF6F7F3.toInt()
-    private val ink = 0xFF162B25.toInt()
-    private val green = 0xFF335E55.toInt()
+class UpdateActivity : ThemedActivity() {
+    private val bg: Int
+        get() = palette.background
+    private val ink: Int
+        get() = palette.ink
+    private val green: Int
+        get() = palette.accent
     private lateinit var check: UpdateCheck
     private lateinit var checkButton: Button
     private lateinit var status: TextView
     private lateinit var download: Button
-
-    /** Apply the user's selected language before rendering the update screen. */
-    override fun attachBaseContext(base: Context) {
-        super.attachBaseContext(AppLanguage.localized(base))
-    }
 
     /** Show settings and links even if metadata is unreachable, without making a request on entry. */
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -143,7 +139,8 @@ class UpdateActivity : Activity() {
         minHeight = dp(48)
         background =
             GradientDrawable().apply {
-                setColor(0xFFE4EBE4.toInt())
+                setColor(palette.surface)
+                if (palette.highContrast) setStroke(dp(1), palette.outline)
                 cornerRadius = dp(12).toFloat()
             }
         setOnClickListener { onClick() }

@@ -148,4 +148,10 @@
     <string name="update_preview">プレビュー版</string>
     <string name="update_available">新しいバージョン：%1$s（%2$s）</string>
     <string name="update_download">ブラウザでAPKをダウンロード</string>
+    <string name="theme_settings">カラーテーマ</string>
+    <string name="theme_current">カラーテーマ：%1$s</string>
+    <string name="theme_system">端末設定</string>
+    <string name="theme_light">ライト</string>
+    <string name="theme_dark">ダーク</string>
+    <string name="theme_high_contrast">ハイコントラスト</string>
 </resources>

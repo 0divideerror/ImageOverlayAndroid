@@ -327,11 +327,62 @@ def overlay_regressions():
     print("PASS: overlay restart, touch-through, and denied permission")
 
 
+def wait_theme_background(color):
+    """Verify actual rendered app chrome, not just the persisted theme key."""
+    from PIL import Image
+
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        data = subprocess.check_output(["adb", "-s", SERIAL, "exec-out", "screencap", "-p"], timeout=20)
+        with Image.open(io.BytesIO(data)) as screen:
+            margin = screen.convert("RGB").crop((4, screen.height // 5, 16, screen.height * 4 // 5))
+            colors = dict((rgb, count) for count, rgb in margin.getcolors(maxcolors=margin.width * margin.height))
+            if colors.get(color, 0) > margin.width * margin.height // 2:
+                return
+        time.sleep(.25)
+    raise AssertionError(f"Theme background did not render as {color}")
+
+
+def theme_regression(initial):
+    """THEME-01..03: select every mode, render it, persist it, preserve editing data."""
+    original = command("cmd", "uimode", "night").strip().rsplit(" ", 1)[-1]
+    assert original in ("yes", "no", "auto", "custom"), original
+    try:
+        command("cmd", "uimode", "night", "no")
+        find("Color theme: Device setting", scroll="up")
+        wait_theme_background((246, 247, 243))
+        for previous, label, key, color in (
+            ("Device setting", "Light", "light", (246, 247, 243)),
+            ("Light", "Dark", "dark", (17, 28, 25)),
+            ("Dark", "High contrast", "high_contrast", (0, 0, 0)),
+            ("High contrast", "Device setting", "system", (246, 247, 243)),
+        ):
+            click("Color theme: " + previous, scroll="up")
+            click(label)
+            find("Color theme: " + label, scroll="up")
+            assert fixture.read_preferences("app_settings").get("theme") == key
+            wait_theme_background(color)
+            current = state()
+            assert editing(current) == editing(initial) and current["sets"] == initial["sets"]
+            if key == "dark":
+                command("am", "force-stop", PKG)
+                fixture.launch_editor()
+                find("Color theme: Dark")
+                wait_theme_background(color)
+        command("cmd", "uimode", "night", "yes")
+        wait_theme_background((17, 28, 25))
+        command("cmd", "uimode", "night", "no")
+        wait_theme_background((246, 247, 243))
+    finally:
+        command("cmd", "uimode", "night", original)
+
+
 def about_regression():
     """LOC-02 and INFO-01/02: both languages, restart, offline About, persistent edits."""
     seed()
     find("Image selected")
     initial = state()
+    theme_regression(initial)
     click("About ImageOverlay", scroll="down")
     find("Privacy and data handling")
     find("License and terms", scroll="down")

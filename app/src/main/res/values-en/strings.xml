@@ -147,4 +147,10 @@
     <string name="update_preview">Preview</string>
     <string name="update_available">New version: %1$s (%2$s)</string>
     <string name="update_download">Download APK in browser</string>
+    <string name="theme_settings">Color theme</string>
+    <string name="theme_current">Color theme: %1$s</string>
+    <string name="theme_system">Device setting</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_high_contrast">High contrast</string>
 </resources>

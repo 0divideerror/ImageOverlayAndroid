@@ -146,3 +146,5 @@ Deferred work includes durable recovery from a second failed rollback and coordi
 
 
 更新設定は別の SharedPreferences `updates` に保持する。`auto` / `preview` は Boolean で初期値はそれぞれ true / false（明示的な保存値を維持）、`last_attempt` は Long（未設定の場合は初回確認可能）。画像・編集情報とは独立。
+
+テーマは `app_settings.theme` の String（system / light / dark / high_contrast）で独立保存する。未知のキーは system として扱う。ThemedActivity は生成時に OS の uiMode と設定からネイティブテーマを適用し、独自 View と画像管理ダイアログは ThemePalette を参照する。設定変更と OS の uiMode 変更は Activity 再生成により反映する。画像・保存セット・オーバーレイサービスのデータや描画処理は変更しない。
