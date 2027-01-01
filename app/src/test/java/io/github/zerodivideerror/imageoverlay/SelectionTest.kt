@@ -13,6 +13,7 @@ import java.lang.reflect.Proxy
 class SelectionTest {
     private class Preferences {
         val values = mutableMapOf<String, Any?>()
+        var writes = 0
         var failNextCommit = false
 
         /** Create a preference-interface proxy backed by the supplied invocation handler. */
@@ -54,6 +55,7 @@ class SelectionTest {
                         }
 
                         "apply", "commit" -> {
+                            writes++
                             for ((k, v) in changes) if (v == null) values.remove(k) else values[k] = v
                             if (name == "apply") null else (!failNextCommit).also { failNextCommit = false }
                         }
@@ -427,5 +429,54 @@ class SelectionTest {
         assertEquals(listOf(c), released)
         assertTrue(state.deleteSet("both"))
         assertEquals(setOf(a, b, c), released.toSet())
+    }
+
+    /** Replaying absolute requests does not invalidate callbacks or reacquire resources. */
+    @Test fun `identical collection and display requests do not write or change revision`() {
+        val storage = Preferences()
+        val released = mutableListOf<String>()
+        val state = OverlayState(storage.prefs) { released.add(it) }
+        val group = ImageCollection.single("content://image/1").append(listOf("content://image/2"))!!
+        assertTrue(state.replaceCollection(group))
+        state.opacity = .1f
+        state.passThrough = true
+        state.geometry = Geometry(1, 2, 300, 400)
+        assertTrue(state.saveSet("copy", 123))
+        val before = state.selection
+        val writes = storage.writes
+        repeat(2) {
+            assertTrue(state.replaceCollection(group))
+            assertTrue(state.updateCollection(group))
+            state.crop = group.editor.crop
+            state.pages = group.editor.pages
+            state.opacity = -1f
+            state.passThrough = true
+            state.geometry = Geometry(1, 2, 300, 400)
+            assertTrue(state.saveSet("copy", 123))
+        }
+        assertEquals(writes, storage.writes)
+        assertEquals(before, state.selection)
+        assertTrue(released.isEmpty())
+    }
+
+    /** Failed storage is retried; stale clears and repeated delivery cannot release twice. */
+    @Test fun `failed clear retries once and repeated user toggles remain distinct`() {
+        val storage = Preferences()
+        val released = mutableListOf<String>()
+        val state = OverlayState(storage.prefs) { released.add(it) }
+        val uri = "content://image/retry"
+        state.selectImage(uri)
+        val expected = state.selection
+        storage.failNextCommit = true
+        assertFalse(state.clearSelection(expected))
+        assertEquals(expected, state.selection)
+        assertTrue(released.isEmpty())
+        assertTrue(state.clearSelection(expected))
+        assertFalse(state.clearSelection(expected))
+        assertEquals(listOf(uri), released)
+        state.passThrough = !state.passThrough
+        assertTrue(state.passThrough)
+        state.passThrough = !state.passThrough
+        assertFalse(state.passThrough)
     }
 }

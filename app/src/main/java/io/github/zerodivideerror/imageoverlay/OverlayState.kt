@@ -198,7 +198,9 @@ class OverlayState internal constructor(
         next: ImageCollection,
         resetGeometry: Boolean = false,
     ): Boolean {
-        val old = collection?.uris.orEmpty()
+        val current = multiCollection
+        if (!resetGeometry && current == next) return true
+        val old = current?.uris ?: setOfNotNull(uri)
         val edit = prefs.edit().putLong("revision", prefs.getLong("revision", 0L) + 1)
         if (resetGeometry) resetImageSettings(edit)
         if (!commitSelection(writeCollection(edit, next))) return false
@@ -229,6 +231,7 @@ class OverlayState internal constructor(
     internal fun updateCollection(next: ImageCollection): Boolean {
         val current = multiCollection ?: return false
         if (next.uris != current.uris || next.editor.uri != current.editor.uri) return false
+        if (current == next) return true
         writeCollection(prefs.edit(), next).apply()
         return true
     }
@@ -297,6 +300,7 @@ class OverlayState internal constructor(
         val old = existing.firstOrNull { it.name == clean }
         val time = now.takeIf { it > 0 }
         val next = multiCollection?.let { SavedSet.fromCollection(clean, it, time) } ?: SavedSet(clean, selected, crop, pages, time)
+        if (old == next) return true
         if (!writeSavedSets(existing, existing.filterNot { it.name == clean } + next)) return false
         old?.references?.forEach(::releaseIfUnused)
         return true
@@ -345,13 +349,14 @@ class OverlayState internal constructor(
             if (multi != null) {
                 updateCollection(multi.editCurrent(pages = value))
             } else {
-                putPages(prefs.edit(), value).apply()
+                if (pages != value) putPages(prefs.edit(), value).apply()
             }
         }
     var opacity: Float
         get() = prefs.getFloat("opacity", 1f)
         set(value) {
-            prefs.edit().putFloat("opacity", value.coerceIn(.1f, 1f)).apply()
+            val target = value.coerceIn(.1f, 1f)
+            if (opacity != target) prefs.edit().putFloat("opacity", target).apply()
         }
     var crop: Crop
         get() =
@@ -366,13 +371,13 @@ class OverlayState internal constructor(
             if (multi != null) {
                 updateCollection(multi.editCurrent(crop = value))
             } else {
-                putCrop(prefs.edit(), value).apply()
+                if (crop != value.normalized()) putCrop(prefs.edit(), value).apply()
             }
         }
     var passThrough: Boolean
         get() = prefs.getBoolean("pass", false)
         set(value) {
-            prefs.edit().putBoolean("pass", value).apply()
+            if (passThrough != value) prefs.edit().putBoolean("pass", value).apply()
         }
     var geometry: Geometry?
         get() =
@@ -385,9 +390,8 @@ class OverlayState internal constructor(
                 Geometry(prefs.getInt("x", 0), prefs.getInt("y", 0), prefs.getInt("width", 200), prefs.getInt("height", 200))
             }
         set(value) {
-            if (value ==
-                null
-            ) {
+            if (geometry == value) return
+            if (value == null) {
                 prefs.edit().remove("width").apply()
             } else {
                 prefs
