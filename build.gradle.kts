@@ -1,4 +1,5 @@
 import org.gradle.api.attributes.Bundling
+import org.gradle.api.attributes.Usage
 
 // Temporary build-tool classpath overrides for the vulnerable AGP/Kotlin transitives.
 // Keep these outside app dependencies. Remove when the plugin graph selects patched versions itself.
@@ -26,10 +27,14 @@ plugins {
 val ktlint by configurations.creating {
     isCanBeConsumed = false
     attributes.attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
 }
 
 dependencies {
     ktlint("com.pinterest.ktlint:ktlint-cli:1.8.0")
+    // Replace the CLI’s vulnerable Logback 1.3.16 only on the formatter classpath.
+    ktlint("ch.qos.logback:logback-classic:1.6.10")
+    ktlint("ch.qos.logback:logback-core:1.6.10")
 }
 
 val kotlinPatterns = listOf("app/src/**/*.kt", "ui-driver/src/**/*.kt", "*.gradle.kts", "app/*.gradle.kts", "ui-driver/*.gradle.kts")
