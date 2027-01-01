@@ -119,20 +119,12 @@ final class ProbeController: UIViewController, AVPictureInPictureControllerDeleg
         }
         guard let url = url else {
             still.display.videoGravity = .resizeAspect
+            show(1)
             if #available(iOS 17.4, *) {
-                frameObservation = still.display.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
-                    guard layer.isReadyForDisplay else { return }
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self = self, !self.displayedFrame else { return }
-                        self.displayedFrame = true
-                        self.record("fixture-frame-ready")
-                        self.refreshAvailability()
-                    }
-                }
+                checkSampleReadiness(remaining: 60)
             } else {
                 record("verify-first-frame-visually")
             }
-            show(1)
             guard AVPictureInPictureController.isPictureInPictureSupported() else {
                 record("pip-unsupported")
                 return
@@ -179,17 +171,27 @@ final class ProbeController: UIViewController, AVPictureInPictureControllerDeleg
         }
     }
 
-    /// Older iOS versions need visual inspection because readiness KVO is unavailable.
-    private var frameEligible: Bool {
-        if #available(iOS 17.4, *) { return !direct || displayedFrame }
-        return true
+    /// Sample layer readiness may change without a KVO callback. Poll briefly without enqueueing.
+    @available(iOS 17.4, *)
+    private func checkSampleReadiness(remaining: Int) {
+        if still.display.isReadyForDisplay {
+            record("fixture-frame-ready")
+        } else if still.display.status == .failed {
+            record("sample-render-error: \(String(describing: still.display.error))")
+        } else if remaining == 0 {
+            record("verify-first-frame-visually")
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                self?.checkSampleReadiness(remaining: remaining - 1)
+            }
+        }
     }
 
     /// Enable only when the system reports a real PiP-capable presentation.
     private func refreshAvailability() {
         guard let pip = pip else { return }
-        button.isEnabled = (pip.isPictureInPicturePossible && frameEligible) || pip.isPictureInPictureActive
-        if pip.isPictureInPicturePossible && frameEligible {
+        button.isEnabled = pip.isPictureInPicturePossible || pip.isPictureInPictureActive
+        if pip.isPictureInPicturePossible {
             record("pip-possible")
             if probing && !requested { togglePiP() }
         }
