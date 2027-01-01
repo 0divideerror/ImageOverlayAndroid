@@ -817,13 +817,13 @@ class MainActivity : Activity() {
                 scroll,
                 body,
                 collection,
-                select = { index ->
+                select = { snapshot, index ->
                     val current = state.collection
-                    if (current != null && current.images == collection.images && applyCollectionEdit(current.edit(index))) dialog.dismiss()
+                    if (current != null && current.images == snapshot.images && applyCollectionEdit(current.edit(index))) dialog.dismiss()
                 },
-                remove = { index ->
+                remove = { snapshot, index ->
                     val current = state.collection
-                    if (current != null && current.images == collection.images && removeSource(current, index)) {
+                    if (current != null && current.images == snapshot.images && removeSource(current, index)) {
                         dialog.dismiss()
                         if (state.uri != null) manageImages()
                     }
@@ -833,8 +833,8 @@ class MainActivity : Activity() {
                     current != null && current.images == snapshot.images && applyCollectionEdit(current.move(from, to))
                 },
             )
-        rows.attach {
-            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setText(R.string.done_sorting)
+        rows.attach { active ->
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setText(if (active) R.string.done_sorting else R.string.close_dialog)
         }
         val files =
             button(getString(R.string.add_files), false) {
@@ -853,6 +853,9 @@ class MainActivity : Activity() {
             }
         }
         dialog.show()
+        dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+            if (!rows.exitSorting()) dialog.dismiss()
+        }
     }
 
     /** Stop a running or pending overlay, or request a new one. */

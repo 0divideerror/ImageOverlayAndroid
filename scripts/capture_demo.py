@@ -787,25 +787,36 @@ def multi_image_case():
     wait_prefs("first preview source restored",lambda p: p.get("uri")==uris[0] and p.get("collection","").startswith("c1|INDIVIDUAL|0|0|"))
     tap_bounds(bounds("content-desc","画像の管理"))
     bounds("text","画像を長押しして並び替え")
+    # Holding without moving must restore normal actions on release and keep the original order.
+    before=pref_values()["collection"]
     l,t,r,b=bounds("content-desc","画像 1のサムネイル")
     swipe((l+r)/2,(t+b)/2,(l+r)/2,(t+b)/2)
-    bounds("text","並び替え")
-    # Move the same thumbnail up, down and up again without closing management.
-    for source,dest,first_row in ((2,1,rows[1]),(1,2,rows[0]),(2,1,rows[1])):
-        l,t,r,b = bounds("content-desc",f"画像 {source}をドラッグ")
-        x,y,u,v = bounds("content-desc",f"画像 {dest}をドラッグ")
-        swipe((l+r)/2,(t+b)/2,(x+u)/2,(y+v)/2)
+    bounds("text","画像を長押しして並び替え")
+    bounds("content-desc","画像 1を除外",enabled=True)
+    assert pref_values()["collection"]==before
+    # Long-press the second thumbnail and move it immediately without releasing or touching the handle.
+    # Repeat from normal mode, using both the name and thumbnail.
+    for turn,(source,dest,first_row) in enumerate(((2,1,rows[1]),(1,2,rows[0]),(2,1,rows[1]))):
+        if turn==1:
+            l,t,r,b = bounds("text",f"画像 {source}：multi-b.png")
+        else:
+            l,t,r,b = bounds("content-desc",f"画像 {source}のサムネイル")
+        x,y,u,v = bounds("content-desc",f"画像 {dest}のサムネイル")
+        shell(f"input draganddrop {(l+r)//2} {(t+b)//2} {(l+r)//2} {(y+v)//2} 850")
+        bounds("text","画像を長押しして並び替え")
+        bounds("content-desc",f"画像 {dest}を除外",enabled=True)
         wait_prefs("collection reorder",lambda p: p["collection"].split(";")[1]==first_row and p["uri"]==uris[0])
         deadline=time.monotonic()+5
         while True:
-            _,top,_,bottom=bounds("content-desc",f"画像 {dest}をドラッグ")
+            _,top,_,bottom=bounds("content-desc",f"画像 {dest}のサムネイル")
             if abs(top+bottom-y-v)<=2:
                 break
             assert time.monotonic()<deadline, "dragged handle did not land in its new slot"
             time.sleep(.05)
         bounds("text",f"画像 {dest}：multi-b.png")
     # Edited source stays the same after reordering, but page order changes.
-    press("完了")
+    # Normal selection must also work after the list has been reordered.
+    tap_bounds(bounds("content-desc","画像 2のサムネイル"))
     bounds("text","2 / 2")
     bounds("text","画像を選択しました")
     wait_prefs("reordered individual pages",lambda p: p.get("collection","").startswith("c1|INDIVIDUAL|1|0|"))
@@ -852,8 +863,23 @@ def multi_image_case():
     left,top,right,bottom = bounds("text","表示を終了",enabled=True)
     tap(right-(right-left)//10,(top+bottom)//2)
     bounds("text","オーバーレイ表示",enabled=True)
-    tap_bounds(bounds("content-desc","画像を除外"))
+    # Restore/edit mode and remove a card in the same dialog after moving it.
+    tap_bounds(bounds("content-desc","画像の管理"))
+    l,t,r,b=bounds("content-desc","画像 2のサムネイル")
+    x,y,u,v=bounds("content-desc","画像 1のサムネイル")
+    shell(f"input draganddrop {(l+r)//2} {(t+b)//2} {(l+r)//2} {(y+v)//2} 850")
+    wait_prefs("reordered joined set",lambda p: p["collection"].split(";")[1]==rows[0] and p["uri"]==uris[0])
+    bounds("text","画像を長押しして並び替え")
+    deadline=time.monotonic()+5
+    while True:
+        _,top,_,bottom=bounds("content-desc","画像 1のサムネイル")
+        if abs(top+bottom-y-v)<=2:
+            break
+        assert time.monotonic()<deadline, "card did not land before deletion"
+        time.sleep(.05)
+    tap_bounds(bounds("content-desc","画像 1を除外",enabled=True))
     wait_prefs("current image removed, set retained",lambda p: p.get("uri")==uris[1] and p.get("savedSets")==saved["savedSets"])
+    press("閉じる")
     bounds("text","画像を選択しました")
     tap_bounds(bounds("content-desc","画像を除外"))
     assert_no_selection()
