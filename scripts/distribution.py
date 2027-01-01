@@ -85,6 +85,12 @@ def guard_history(history, tag, code):
                     raise ValueError("Publication overtaken by a newer version")
 
 
+def validate_retry(branch, retry):
+    """An operator retry can only sign a verified develop run, never a stable release."""
+    if retry and branch != "develop":
+        raise ValueError("Manual signing retry is preview-only")
+
+
 def verify():
     """Bind the exact run attempt, branch, package, reviewed version and APK."""
     run_id = int(os.environ["SOURCE_RUN"])
@@ -92,6 +98,9 @@ def verify():
     path = f"actions/runs/{run_id}/attempts/{attempt}"
     run = api(path)
     branch = run["head_branch"]
+    validate_retry(branch, os.environ.get("PREVIEW_RETRY") == "true")
+    if run["run_attempt"] != attempt or api(f"actions/runs/{run_id}")["run_attempt"] != attempt:
+        raise ValueError("Signing requires the latest verified attempt")
     if branch not in ("main", "develop"):
         raise ValueError("Unknown channel")
     sha = api("branches/" + branch)["commit"]["sha"]
@@ -120,6 +129,25 @@ def verify():
     check_version(branch, name, int(manifest("version-code")), code, planned)
     guard_history(release_history(), tag, code)
     Path("verified.json").write_text(json.dumps(dict(branch=branch, sha=sha, name=name, code=code, tag=tag)))
+
+
+def audit_args(branch, stage, android_home):
+    """Choose the audited inventory from the verified channel, not candidate data."""
+    if branch not in ("main", "develop") or stage not in ("unsigned", "signed"):
+        raise ValueError("Unknown signing channel or stage")
+    apk = "input/app-release-unsigned.apk" if stage == "unsigned" else "signed.apk"
+    args = [sys.executable, "scripts/audit_apk.py", "--variant", "release", "--apk", apk,
+            "--apkanalyzer", android_home + "/cmdline-tools/latest/bin/apkanalyzer",
+            "--license", "LICENSE", "--report", f"audit/{stage}.json"]
+    if branch == "develop":
+        args.append("--update-checks")
+    return args
+
+
+def audit(stage):
+    """Perform the same strict APK policy audit before and after signing."""
+    verified = json.loads(Path("verified.json").read_text())
+    subprocess.run(audit_args(verified["branch"], stage, os.environ["ANDROID_HOME"]), check=True)
 
 
 def publish():
@@ -159,4 +187,8 @@ def publish():
 
 
 if __name__ == "__main__":
-    {"verify": verify, "publish": publish}[sys.argv[1]]()
+    if sys.argv[1] == "audit":
+        audit(sys.argv[2])
+    else:
+        {"verify": verify, "publish": publish}[sys.argv[1]]()
+

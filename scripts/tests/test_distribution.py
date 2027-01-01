@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from distribution import FULL, allocation, check_version, guard_history, required_jobs, safe_update, validate
+from distribution import FULL, allocation, check_version, guard_history, required_jobs, safe_update, validate, validate_retry, audit_args
 
 
 class ChannelTests(unittest.TestCase):
@@ -64,6 +64,20 @@ class ChannelTests(unittest.TestCase):
                       "Bump ai from 7.0.186 to 8.0.0 in /e2e", "Bump lib from 0.9.0 to 0.10.0"]:
             self.assertFalse(safe_update(title))
 
+    def test_manual_retry_only_allows_develop_and_keeps_distinct_audit_profiles(self):
+        """Retry cannot sign stable, and both signed/unsigned previews get the same strict profile."""
+        validate_retry("develop", True)
+        validate_retry("main", False)
+        with self.assertRaises(ValueError):
+            validate_retry("main", True)
+        for stage in ("unsigned", "signed"):
+            self.assertIn("--update-checks", audit_args("develop", stage, "/sdk"))
+            self.assertNotIn("--update-checks", audit_args("main", stage, "/sdk"))
+        with self.assertRaises(ValueError):
+            audit_args("develop", "unknown", "/sdk")
+        with self.assertRaises(ValueError):
+            audit_args("feature", "signed", "/sdk")
+
     def test_production_credentials_are_absent_from_build_and_pr_workflows(self):
         workflows = ROOT / ".github/workflows"
         users = {p.name for p in workflows.glob("*.yml") if "secrets.ANDROID_" in p.read_text()}
@@ -73,3 +87,4 @@ class ChannelTests(unittest.TestCase):
         self.assertIn("ref: ${{ github.sha }}", signing)
         self.assertIn("github.ref == 'refs/heads/main'", signing)
         self.assertNotIn("OVERLAY_KEYSTORE", (ROOT / "app/build.gradle.kts").read_text())
+

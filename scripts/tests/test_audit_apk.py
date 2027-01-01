@@ -40,6 +40,21 @@ class ManifestPolicyTest(unittest.TestCase):
             ET.SubElement(root,"uses-permission",{NS+"name":"android.permission."+permission})
         self.assertIn("Permission allowlist mismatch",manifest_findings(root,"release")[0])
 
+    def test_preview_update_profile_is_exact_and_cannot_weaken_stable(self):
+        """Only the reviewed Internet/private screen combination is accepted in preview."""
+        root=self.manifest()
+        ET.SubElement(root,"uses-permission",{NS+"name":"android.permission.INTERNET"})
+        screen=ET.SubElement(root.find("application"),"activity",
+                             {NS+"name":PACKAGE+".UpdateActivity", NS+"exported":"false"})
+        self.assertEqual(manifest_findings(root,"release",update_checks=True),[])
+        self.assertTrue(manifest_findings(root,"release"))
+        self.assertTrue(manifest_findings(self.manifest(),"release",update_checks=True))
+        screen.set(NS+"exported","true")
+        self.assertTrue(any("Unexpected exported state" in x for x in manifest_findings(root,"release",update_checks=True)))
+        screen.set(NS+"exported","false")
+        ET.SubElement(root,"uses-permission",{NS+"name":"android.permission.READ_EXTERNAL_STORAGE"})
+        self.assertTrue(any("Permission allowlist mismatch" in x for x in manifest_findings(root,"release",update_checks=True)))
+
     def test_debuggable_backup_and_cleartext_are_rejected_in_release(self):
         """Release debug access and unsafe application settings cannot pass."""
         root=self.manifest()
@@ -82,3 +97,4 @@ class ArchivePolicyTest(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+

@@ -4,17 +4,28 @@ on:
     workflows: [Android CI]
     types: [completed]
     branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Verified Android CI run ID (develop only)
+        required: true
+        type: string
+      source_attempt:
+        description: Latest successful run attempt
+        required: true
+        type: string
+        default: '1'
 permissions:
   contents: read
   actions: read
 jobs:
   sign:
     if: >-
-      github.ref == 'refs/heads/main' && github.event.workflow_run.conclusion == 'success' &&
-      ((github.event.workflow_run.head_branch == 'develop' && github.event.workflow_run.display_title != 'Verify promotion' &&
+      github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && ((github.event.workflow_run.head_branch == 'develop' && github.event.workflow_run.display_title != 'Verify promotion' &&
       contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event)) ||
       (github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event == 'workflow_dispatch' &&
-      github.event.workflow_run.display_title == 'Prepared stable distribution'))
+      github.event.workflow_run.display_title == 'Prepared stable distribution'))))
     concurrency:
       group: imageoverlay-distribution
       cancel-in-progress: false
@@ -31,18 +42,19 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ github.event.workflow_run.id }}
-          name: unsigned-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+          run-id: ${{ inputs.source_run || github.event.workflow_run.id }}
+          name: unsigned-${{ inputs.source_run || github.event.workflow_run.id }}-${{ inputs.source_attempt || github.event.workflow_run.run_attempt }}
           path: input
       - name: Check run and audit unsigned APK using main policy
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN: ${{ github.event.workflow_run.id }}
-          SOURCE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          SOURCE_RUN: ${{ inputs.source_run || github.event.workflow_run.id }}
+          SOURCE_ATTEMPT: ${{ inputs.source_attempt || github.event.workflow_run.run_attempt }}
+          PREVIEW_RETRY: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}
         run: |
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
           python3 scripts/distribution.py verify
-          python3 scripts/audit_apk.py --variant release --apk input/app-release-unsigned.apk --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" --license LICENSE --report audit/unsigned.json
+          python3 scripts/distribution.py audit unsigned
       - name: Sign without Gradle or candidate code
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -59,7 +71,7 @@ jobs:
       - name: Verify signature and audit signed APK
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose signed.apk
-          python3 scripts/audit_apk.py --variant release --apk signed.apk --apkanalyzer "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" --license LICENSE --report audit/signed.json
+          python3 scripts/distribution.py audit signed
       - name: Publish to the private repository
         env:
           GH_TOKEN: ${{ github.token }}
@@ -71,3 +83,4 @@ jobs:
             stable/
             preview/
             audit/
+

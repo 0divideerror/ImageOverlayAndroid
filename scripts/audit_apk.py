@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit packaged Android manifests and APK contents against the offline app security contract."""
+"""Audit packaged Android manifests and APK contents against the approved channel-specific app security contract."""
 import argparse
 import hashlib
 import json
@@ -27,14 +27,21 @@ def qualified_name(name,package):
     if "." not in name: return package+"."+name
     return name
 
-def manifest_findings(root,variant,source=False):
+def manifest_findings(root,variant,source=False,update_checks=False):
     """Return policy violations; explicitly reject added exported components and permissions."""
     errors=[]
+    # The preview feature was reviewed independently from the still-offline stable
+    # release. Only the exact INTERNET permission and private UpdateActivity are
+    # admitted for this profile; never infer approval from the candidate manifest.
+    permissions=PERMISSIONS | ({"android.permission.INTERNET"} if update_checks else set())
+    components={kind: dict(names) for kind,names in COMPONENTS.items()}
+    if update_checks:
+        components["activity"][PACKAGE+".UpdateActivity"]=False
     expected_package=PACKAGE+(".preview" if variant=="debug" else "")
     package=root.get("package") or PACKAGE
     if not source and package!=expected_package: errors.append("Unexpected application ID")
     perms={attribute(n,"name") for n in root if n.tag.startswith("uses-permission")}
-    if perms!=PERMISSIONS: errors.append("Permission allowlist mismatch: "+str(sorted(str(x) for x in perms^PERMISSIONS)))
+    if perms!=permissions: errors.append("Permission allowlist mismatch: "+str(sorted(str(x) for x in perms^permissions)))
     if root.findall("permission") or root.findall("instrumentation") or root.findall("uses-library"):
         errors.append("Unexpected permissions, instrumentation or shared libraries")
     apps=root.findall("application")
@@ -52,7 +59,7 @@ def manifest_findings(root,variant,source=False):
         if node.tag not in COMPONENT_TYPES: continue
         name=qualified_name(attribute(node,"name") or "",package)
         # Classes are under the application namespace, including the debug preview APK.
-        expected=COMPONENTS.get(node.tag,{})
+        expected=components.get(node.tag,{})
         if name not in expected: errors.append("Unexpected component: "+node.tag+" "+name); continue
         if name in seen: errors.append("Duplicate component: "+name)
         seen.add(name)
@@ -63,7 +70,7 @@ def manifest_findings(root,variant,source=False):
             if len(filters)!=1 or {attribute(a,"name") for a in filters[0].findall("action")}!={"android.intent.action.MAIN"} or {attribute(c,"name") for c in filters[0].findall("category")}!={"android.intent.category.LAUNCHER"} or filters[0].findall("data"):
                 errors.append("Launcher must have only the standard MAIN/LAUNCHER intent filter")
         elif filters: errors.append("Unexpected component intent filter: "+name)
-    if seen!={name for names in COMPONENTS.values() for name in names}:
+    if seen!={name for names in components.values() for name in names}:
         errors.append("Application component inventory differs from the approved contract")
     if not source:
         sdk=root.find("uses-sdk")
@@ -96,13 +103,14 @@ def main():
     """Collect a machine-readable report and fail closed on any policy violation."""
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--variant",choices=("debug","release"),required=True)
+    parser.add_argument("--update-checks",action="store_true",help="Apply the explicitly reviewed update-check manifest inventory")
     parser.add_argument("--apk",type=Path,required=True)
     parser.add_argument("--apkanalyzer",required=True)
     parser.add_argument("--license",type=Path,required=True)
     parser.add_argument("--report",type=Path,required=True)
     args=parser.parse_args()
     manifest=subprocess.check_output([args.apkanalyzer,"manifest","print",str(args.apk)],text=True)
-    errors=manifest_findings(ET.fromstring(manifest),args.variant)+archive_findings(args.apk,args.license.read_bytes())
+    errors=manifest_findings(ET.fromstring(manifest),args.variant,update_checks=args.update_checks)+archive_findings(args.apk,args.license.read_bytes())
     with args.apk.open("rb") as stream: digest=hashlib.file_digest(stream,"sha256").hexdigest()
     report={"variant":args.variant,"apk":args.apk.name,"sha256":digest,"findings":errors,
             "status":"failed" if errors else "passed","manifest":manifest}
@@ -114,3 +122,4 @@ def main():
 
 if __name__=="__main__":
     main()
+
