@@ -138,8 +138,8 @@ jobs:
           fi
           test -f "$SDK/platforms/android-35/android.jar"
           test -x "$SDK/build-tools/35.0.0/apksigner"
-      - name: Run unit tests, coverage, lint and release build
-        run: gradle --no-daemon testDebugUnitTest jacocoDebugUnitTestReport lintDebug lintRelease assembleRelease
+      - name: Check Kotlin formatting, run unit tests, coverage, lint and release build
+        run: gradle --no-daemon ktlintCheck testDebugUnitTest jacocoDebugUnitTestReport lintDebug lintRelease assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: ImageOverlay-coverage

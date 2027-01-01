@@ -14,6 +14,13 @@ Requires JDK 17, Gradle 9.5.0 and Android SDK 35.
 gradle testDebugUnitTest jacocoDebugUnitTestReport lintDebug assembleDebug
 ```
 
+Use ktlint 1.8.0 for application and UI driver sources, tests and Gradle Kotlin DSL. Commit bulk formatting separately. Preserve English KDoc and descriptive backtick test names. CI requires both the format check and Android Lint. The Maven audit includes the isolated formatter dependencies, which stay out of the APK.
+
+```bash
+gradle ktlintFormat
+gradle ktlintCheck
+```
+
 GitHub Actions runs tests, lint and the APK build and uploads HTML and XML JaCoCo coverage reports. Debug APKs are available from successful [Actions](../../../actions) runs.
 
 The debug application ID is `io.github.zerodivideerror.imageoverlay.preview`, and the release ID is `io.github.zerodivideerror.imageoverlay`. Both may coexist with the legacy app. Debug signing keys may differ between runners; use the same release signing key for updates.
