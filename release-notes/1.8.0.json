@@ -1,0 +1,21 @@
+{
+  "versionName": "1.8.0",
+  "versionCode": 14,
+  "changes": [
+    {
+      "category": "feature",
+      "ja": "端末設定・ライト・ダーク・ハイコントラストからカラーテーマを選べるようにしました。",
+      "en": "Choose system, light, dark, or high-contrast color themes."
+    },
+    {
+      "category": "feature",
+      "ja": "公式サイトの更新情報を確認できるようにしました。自動確認は初期設定で有効、プレビュー版の確認は任意です。",
+      "en": "Check the official site for updates. Automatic checks are enabled by default, with preview updates opt-in."
+    },
+    {
+      "category": "feature",
+      "ja": "アップデート確認とアプリについての画面から公式サイトにアクセスできるようにしました。",
+      "en": "Open the official website from the update and About screens."
+    }
+  ]
+}

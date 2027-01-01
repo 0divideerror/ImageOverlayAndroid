@@ -100,5 +100,5 @@ jobs:
           if fresh["head"]["sha"] != head or fresh["base"]["sha"] != base or api(f"repos/{repo}/branches/develop")["commit"]["sha"] != base:
               raise SystemExit("Base or head advanced; no merge.")
           subprocess.run(["gh", "pr", "merge", str(pr["number"]), "--squash", "--match-head-commit", head], check=True)
-          PY
           subprocess.run(["gh", "workflow", "run", "android.yml", "--ref", "develop"], check=True)
+          PY
