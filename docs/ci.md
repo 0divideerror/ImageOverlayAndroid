@@ -22,6 +22,7 @@
 |---|---|---|
 | Android CI / ci-plan, metadata | 全PR、main push、vタグ、手動 | 変更分類、スクリプトテスト、リリースノート検証 |
 | Android CI / build | 変更分類で必要、main push、vタグ、手動 | JVMテスト、JaCoCo、Lint、APKビルド・署名・監査 |
+| Android CI / ui-driver | ADB回帰が必要な場合 | アプリと並列でテスト専用APKをビルド |
 | Android CI / adb-regression | 変更分類で必要、同じrun内のbuild成功後 | 4シャードの全成功を要求する集約ジョブ（録画なし） |
 | Android CI / dependency-audit, app-sast | 変更分類で必要、main push、vタグ、手動 | 必要な依存監査・ソース監査。定期依存監査は全実行 |
 | Android CI / ui-test | 常に実行 | 必須ゲート。分類・メタデータと全対象ジョブの成功を要求。対象外以外のskip・失敗・取消は不可 |
@@ -55,9 +56,27 @@ PRは実際のテスト対象とbaseの差分を検査する。純文書・手�
 
 追加回帰は `python scripts/adb_additional_regression.py --list` でシナリオ名を表示できる。使い捨てエミュレータに検証済みのdebug APKをインストール後、`python scripts/adb_additional_regression.py --case about` のように個別再現できる。引数なしの直接実行は全4グループ。必須CIでは4シャードで全グループを実施し、失敗したグループの診断を残して後続グループも検証する。いずれかが失敗すればジョブは失敗する。
 
-共有fixtureは独立した永続状態の検証を維持したまま追加回帰から直接呼び出し、UI階層取得は毎回新規XMLを生成して1回のADB shellに集約する。スクロール操作は現在のScrollView領域内で行う（編集画面はcrop操作領域を避け、Aboutの余白外の固定座標は使わない）。失敗時のUI階層・スクリーンショット・foregroundを `adb-diagnostics/` へ保存する。従来回帰も区間別のADB呼び出し数・合計時間・階層取得数/時間を出力し、追加回帰はケース別のfixture・状態取得・階層取得時間を出力する。録画専用の冒頭/末尾待機だけをテストモードで省略し、実操作とassertionは維持する。
+共有fixtureは独立した永続状態の検証を維持したまま追加回帰から直接呼び出し、必須CIではAndroidXで要素を直接検索する。スクロール操作は現在のScrollView領域内で行う（編集画面はcrop操作領域を避け、Aboutの余白外の固定座標は使わない）。失敗時のUI階層・スクリーンショット・foregroundを `adb-diagnostics/` へ保存する。従来回帰も区間別のADB呼び出し数・合計時間・階層取得数/時間を出力し、追加回帰はケース別のfixture・状態取得・階層取得時間を出力する。録画専用の冒頭/末尾待機だけをテストモードで省略し、実操作とassertionは維持する。
 
 Run 53050679102では従来回帰が約435秒、追加回帰が about で失敗するまで約121秒。初期化キャッシュと並列化は同時導入し、各工程の時間を分けて計測する。
+
+### AndroidX UI Automatorによる要素検索
+
+`ui-driver` はアプリの強制停止やデータ消去でテストまで終了しないように、独立した空のアプリとそのinstrumentationをビルドする。各シャードは使い捨てAVDで1セッションを起動し、ADBのポート転送で端末のローカルソケットに接続する。アプリの権限や配布APKには影響しない。起動失敗、通信切断、テスト未完了は失敗として扱う。
+
+通常の要素検索はアクティブなウィンドウで行い、ホストには表示領域の座標を返す。スクロール範囲の計算と失敗診断に限ってAndroidXでXMLを取得する。操作、画像生成、設定・サービスの検証は引き続きホストで実行する。単体スクリプトの直接実行と手動比較の従来方式はCLIのXML取得を使う。必須CIに自動フォールバックはない。
+
+ローカル再現にはAPI 36のSDK、Java 17、使い捨てのAPI 35エミュレータ、requirements.txtの依存を使用する。リポジトリ指定のGradleで以下を実行する。
+
+```bash
+export ANDROID_SERIAL=emulator-5554
+export RUNNER_TEMP="$(mktemp -d)"
+gradle -PuiDriver :app:assembleDebug :ui-driver:assembleDebug :ui-driver:assembleDebugAndroidTest
+adb install -g app/build/outputs/apk/debug/app-debug.apk
+adb install ui-driver/build/outputs/apk/debug/ui-driver-debug.apk
+adb install ui-driver/build/outputs/apk/androidTest/debug/ui-driver-debug-androidTest.apk
+python scripts/adb_shards.py --shard editor
+```
 
 ### 必須ADBのシャード実行
 
@@ -86,6 +105,6 @@ AVDのQuick Bootキャッシュは、正確なSDKパッケージ、CPU特徴、O
 
 ### マイセットの試験移行
 
-`Saved set UI Automator pilot` は `ci/ui-automator-pilot` をheadとする同一リポジトリ内のPRまたは手動実行専用。通常の必須回帰・配布条件には含めない。API 35の使い捨てAVDに同一ビルドのpreview APKとテストAPKを導入し、各回で編集済み画像を再生成する。AndroidX UI Automator 2.4.1（idle上限100ms）→従来のADB XML方式→ADB→AndroidXの順に、保存・解除・復元を行う。試験ビルドだけ -PuiPilot でcompileSdk 36を使い、targetSdkは変更しない。
+`Saved set UI Automator pilot` は 手動実行専用。通常の必須回帰・配布条件には含めない。API 35の使い捨てAVDに同一ビルドのpreview APKとテストAPKを導入し、各回で編集済み画像を再生成する。AndroidX UI Automator 2.4.1（idle上限100ms）→従来のADB XML方式→ADB→AndroidXの順に、保存・解除・復元を行う。試験ビルドだけ -PuiPilot でcompileSdk 36を使い、targetSdkは変更しない。
 
-計測区間は起動から復元後の選択表示までで、AndroidXのinstrumentation起動・終了を含む。fixture生成と事後の永続状態確認は除外。両方式で保存セットと復元結果のURI・crop・ページ境界・ページ位置・重なり、元画像の存在、オーバーレイ停止を検証する。全試行の結果はresults.jsonとジョブサマリーを参照。各2回は初期比較用で、安定性の判断には継続計測が必要。既存の検索・更新・削除等は従来の必須テストに残す。
+計測区間は起動から復元後の選択表示までで、AndroidXのinstrumentation起動・終了を含む。fixture生成と事後の永続状態確認は除外。両方式で保存セットと復元結果のURI・crop・ページ境界・ページ位置・重なり、元画像の存在、オーバーレイ停止を検証する。全試行の結果はresults.jsonとジョブサマリーを参照。各2回は初期比較用で、安定性の判断には継続計測が必要。既存の検索・更新・削除等はAndroidXに移行した必須テストで検証する。
