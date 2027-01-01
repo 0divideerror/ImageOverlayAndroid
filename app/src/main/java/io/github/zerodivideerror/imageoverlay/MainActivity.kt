@@ -31,6 +31,9 @@ import android.widget.Toast
 
 class MainActivity : Activity() {
     private lateinit var state: OverlayState
+    private var automaticUpdate: UpdateCheck? = null
+    private var automaticNotice: android.app.AlertDialog? = null
+    private var checkedOnLaunch = false
     private lateinit var preview: CropPreview
     private lateinit var permissionHelp: Button
     private lateinit var status: TextView
@@ -552,6 +555,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!::state.isInitialized) return
+        maybeCheckForUpdate()
         syncing = true
         pass.isChecked = state.passThrough
         border.isChecked = state.overlayBorder
@@ -1295,6 +1299,28 @@ class MainActivity : Activity() {
         OverlayService.removeRunningObserver(overlayObserver)
         getSharedPreferences("overlay", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(selectionListener)
         super.onStop()
+    }
+
+    /** Check at most once on editor launch, only when the user has explicitly opted in. */
+    private fun maybeCheckForUpdate() {
+        if (checkedOnLaunch) return
+        checkedOnLaunch = true
+        if (!UpdateSettings.due(this, System.currentTimeMillis())) return
+        automaticUpdate =
+            UpdateCheck(this).also { request ->
+                request.start(UpdateSettings.preview(this)) { result ->
+                    result.getOrNull()?.let { automaticNotice = showUpdateNotice(this, it) }
+                }
+            }
+    }
+
+    /** Cancel background update checks and notices when the editor leaves the foreground. */
+    override fun onPause() {
+        automaticUpdate?.close()
+        automaticUpdate = null
+        automaticNotice?.dismiss()
+        automaticNotice = null
+        super.onPause()
     }
 
     /** Invalidate asynchronous image work, shut down both executors, and detach the preview. */

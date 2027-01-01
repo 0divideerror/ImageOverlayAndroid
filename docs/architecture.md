@@ -30,7 +30,9 @@ flowchart TD
 |---|---|
 | MainActivity | 文書選択、編集画面、サービス制御、世代管理、プレビューの非同期ロード |
 | CropPreview | ソース座標とビュー座標の変換、枠・ページ境界・ズーム操作、描画 |
-| AboutActivity | バージョン、アプリ内言語のプライバシー・権限説明、同梱LICENSEの読み取り専用表示。画像データ・OverlayState・通信への依存なし |
+| AboutActivity | バージョン、アプリ内言語のプライバシー・権限説明、同梱LICENSEの読み取り専用表示。画像データ・OverlayState・通信への依存なし。公式サイトと更新確認画面への明示的導線 |
+| UpdateActivity / UpdateCheck | 手動確認、独立したオプトイン設定、結果表示。各画面のリクエスト世代・ワーカーを所有し、離脱時は破棄する |
+| UpdatePolicy / UpdateMetadata | 固定HTTPSメタデータ取得、サイズ・型・URL制約、チャネルとversionCode比較。APKは外部ブラウザへ委譲 |
 | MySetsActivity | 検索・名前変更・CRUD確認、選択画像検証、詳細時だけサムネイル取得 |
 | OverlayService | オーバーレイウィンドウとジェスチャー、現在ページ、起動・停止・通知 |
 | OverlayState | 選択、共通設定、保存セットの永続化、URI参照確認と解放要求 |
@@ -141,3 +143,6 @@ The editor and service apply preference changes on the main thread. Background d
 | Service and window | Keep one attached root per service and remove it on destruction. Preserve foreground acknowledgement and permission checks on repeated starts. The notification toggle is an intentional event. Generation checks discard stale render results. |
 
 Deferred work includes durable recovery from a second failed rollback and coordination between processes. Neither is guaranteed by SharedPreferences. No format, visible behavior or modeled transition changed. Existing Lean invariants remain applicable to the model. JVM tests additionally count preference writes and grant releases, which are outside that model.
+
+
+更新設定は別の SharedPreferences `updates` に保持する。`auto` / `preview` は Boolean で初期 false、`last_attempt` は Long（未設定の場合は初回確認可能）。画像・編集情報とは独立。

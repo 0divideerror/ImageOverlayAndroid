@@ -30,7 +30,7 @@ rules:
   - id: imageoverlay-web-or-network-api
     languages: [kotlin]
     severity: ERROR
-    message: This version is offline; network and WebView APIs require an explicit privacy and security design change.
+    message: Network and WebView APIs outside the explicitly reviewed metadata client require a privacy and security design change.
     pattern-regex: '(?m)^\s*import\s+(?:java\.net\.|javax\.net\.|android\.webkit\.|okhttp3\.|retrofit2\.|io\.ktor\.client\.)'
   - id: imageoverlay-unsafe-logging
     languages: [kotlin]
@@ -40,3 +40,4 @@ rules:
       - pattern: Log.$METHOD($TAG, $MESSAGE, $THROWABLE)
       - pattern: android.util.Log.$METHOD($TAG, $MESSAGE, $THROWABLE)
       - pattern: $ERROR.printStackTrace(...)
+
