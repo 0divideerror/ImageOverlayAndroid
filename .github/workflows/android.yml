@@ -2,7 +2,7 @@ name: Android CI
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.stable && 'Prepared stable distribution' || inputs.verify_only && 'Verify promotion' || 'Android CI' }}
 on:
   push:
-    branches: [main, develop]
+    branches: [develop]
     tags: ['v*', 'preview-*']
   pull_request:
   workflow_dispatch:

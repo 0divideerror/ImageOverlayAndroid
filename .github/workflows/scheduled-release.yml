@@ -1,5 +1,7 @@
 name: Scheduled release
 on:
+  push:
+    branches: [main]
   schedule:
     # Daily eligibility/retry check at 21:17 JST; release preparation is weekly.
     - cron: '17 12 * * *'
@@ -113,7 +115,7 @@ jobs:
           gh workflow run android.yml --ref main -f stable=true
 
   promotion:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
