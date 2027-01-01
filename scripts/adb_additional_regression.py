@@ -125,13 +125,19 @@ def visible_labels(root):
             and (node.get("text") or node.get("content-desc"))][:60]
 
 
-def find(label, *, prefix=False, enabled=None, scroll=None, package=None, dialog=False):
+def find(label, *, prefix=False, enabled=None, scroll=None, package=None, dialog=False, focused=False):
     """Poll a fresh UI tree and scroll within the real viewport only when necessary."""
     root = None
     previous_labels = None
     alternate = False
     for _ in range(12 if scroll else 8):
         if ui_session.active():
+            if focused:
+                coords = measured("hierarchy", lambda: ui_session.find(
+                    "text", label, timeout=1200, focused=True, package=PKG))
+                if coords:
+                    return coords
+                continue
             coords = measured("hierarchy", lambda: ui_session.find(
                 "label", label, timeout=400 if scroll else 1200, prefix=prefix,
                 enabled=enabled, package=package, dialog=dialog))
@@ -144,6 +150,9 @@ def find(label, *, prefix=False, enabled=None, scroll=None, package=None, dialog
             matches = []
             # A multi-window snapshot is only for scroll geometry, never a selector result.
             for node in (() if ui_session.active() else root.iter("node")):
+                if focused and (node.get("focused") != "true" or node.get("text") != label
+                                or node.get("package") != PKG):
+                    continue
                 values = (node.get("text", ""), node.get("content-desc", ""))
                 if dialog:
                     # Android AlertDialog renders button text in uppercase on some themes.
@@ -186,11 +195,11 @@ def back():
 
 def replace_text(previous, value):
     """Replace the focused dialog text by real key input, and verify it."""
-    find(previous)
+    find(previous, focused=True)
     command("input", "keyevent", "KEYCODE_MOVE_END")
     command("input", "keyevent", *["KEYCODE_DEL"] * len(previous))
     command("input", "text", value.replace(" ", "%s"))
-    find(value)
+    find(value, focused=True)
 
 
 def cancel_picker():
@@ -303,6 +312,21 @@ def about_regression():
     print("PASS: localized offline privacy and license; selection unchanged")
 
 
+def open_my_sets():
+    """Wait for the actual list window to receive touches before selecting a card."""
+    click("My sets")
+    deadline = time.monotonic() + 10
+    focus = ""
+    while time.monotonic() < deadline:
+        windows = command("dumpsys", "window")
+        focus = next((line for line in windows.splitlines() if "mCurrentFocus=" in line), "")
+        if PKG in focus and "MySetsActivity" in focus:
+            find("Search my sets")
+            return
+        time.sleep(.1)
+    raise AssertionError(f"My sets did not receive focus: {focus}")
+
+
 def saved_set_regressions():
     """IMG-04/SET-01..08: restore exact fields and verify cancelled mutations."""
     seed("saved")
@@ -313,7 +337,7 @@ def saved_set_regressions():
     find("Tap to select an image")
     cleared = wait_state("selection cleared", lambda s: s["uri"] is None and not s["running"] and s["sourceExists"])
     assert cleared["sets"] == initial["sets"]
-    click("My sets")
+    open_my_sets()
     find("Save current set", enabled=False)
     click("Preview Reference receipt.", prefix=True)
     find("Restore the saved image, crop and page layout.")
@@ -323,7 +347,7 @@ def saved_set_regressions():
 
     seed("saved")
     old = named(state(), "Reference receipt")
-    click("My sets")
+    open_my_sets()
     click("Update Reference receipt")
     click("Cancel", dialog=True)
     assert named(state(), "Reference receipt") == old
@@ -341,7 +365,7 @@ def saved_set_regressions():
 
     seed("two-sets")
     before = state()
-    click("My sets")
+    open_my_sets()
     click("Rename Reference receipt")
     replace_text("Reference receipt", "Other receipt")
     click("Save", dialog=True)
@@ -360,7 +384,7 @@ def missing_set_regression():
     """Verify that a missing source disables loading without mutating the saved set."""
     seed("missing-set")
     before = state()
-    click("My sets")
+    open_my_sets()
     click("Preview Missing receipt.", prefix=True)
     find("The original image was deleted or cannot be accessed. Check the image or update the set.")
     find("Load", enabled=False, dialog=True)

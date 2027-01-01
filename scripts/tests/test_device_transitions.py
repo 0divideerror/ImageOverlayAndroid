@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import capture_demo as demo
+import adb_additional_regression as extra
 from adb_additional_regression import fixture
 
 
@@ -38,6 +39,25 @@ class DeviceTransitionTests(unittest.TestCase):
             with self.assertRaises(ET.ParseError):
                 demo.pref_values()
             self.assertEqual(sleep.call_count, 5)
+
+    def test_list_requires_window_focus_before_selecting_a_card(self, sleep):
+        focused = f"mCurrentFocus=Window{{id u0 {extra.PKG}/.MySetsActivity}}"
+        with mock.patch.object(extra, "command", side_effect=["mCurrentFocus=null", focused]), \
+             mock.patch.object(extra, "click") as click, mock.patch.object(extra, "find") as find:
+            extra.open_my_sets()
+            click.assert_called_once_with("My sets")
+            sleep.assert_called_once()
+            find.assert_called_once_with("Search my sets")
+
+    def test_list_labels_cannot_satisfy_rename_input(self, sleep):
+        root = ET.fromstring(f'<hierarchy><node text="Other receipt" package="{extra.PKG}" '
+                             'focused="false" bounds="[1,2][4,5]"/></hierarchy>')
+        with mock.patch.object(extra, "hierarchy", return_value=root), \
+             mock.patch.object(extra.ui_session, "active", return_value=False):
+            with self.assertRaises(AssertionError):
+                extra.find("Other receipt", focused=True)
+            root[0].set("focused", "true")
+            self.assertEqual(extra.find("Other receipt", focused=True), (1, 2, 4, 5))
 
     def test_moving_card_is_tapped_once_only_after_window_focus(self, sleep):
         focused = f"mCurrentFocus=Window{{id u0 {demo.PKG}/.MySetsActivity}}".encode()
