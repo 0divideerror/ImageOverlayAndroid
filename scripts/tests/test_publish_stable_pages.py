@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from publish_stable_pages import digest, mirror
+from publish_stable_pages import archive_history, digest, mirror
 
 
 class StablePagesTests(unittest.TestCase):
@@ -66,6 +66,27 @@ class StablePagesTests(unittest.TestCase):
             mirror(self.artifact, self.site)
         self.assertEqual(json.loads((self.site / "latest.json").read_text()), self.old)
         self.assertFalse((self.site / self.new["apkUrl"]).exists())
+
+    def test_history_appends_verified_notes_once(self):
+        trusted = Path(self.tmp.name) / "trusted"
+        (trusted / "app").mkdir(parents=True)
+        (trusted / "release-notes").mkdir()
+        (trusted / "app/build.gradle.kts").write_text('versionName = "1.8.0"\nversionCode = 14\n')
+        changes = [{"category": "feature", "ja": "新機能", "en": "New feature"}]
+        record = {"versionName": "1.8.0", "versionCode": 14, "changes": changes}
+        (trusted / "release-notes/1.8.0.json").write_text(json.dumps(record))
+        self.new["releaseNotes"] = {"ja": "- 新機能", "en": "- New feature"}
+        (self.artifact / "stable/latest.json").write_text(json.dumps(self.new))
+        old = {"versionName": "1.7.0", "changes": []}
+        (self.site / "release-history.json").write_text(json.dumps([old]))
+        self.assertTrue(archive_history(self.artifact, self.site, trusted))
+        self.assertEqual(json.loads((self.site / "release-history.json").read_text()),
+                         [old, {"versionName": "1.8.0", "changes": changes}])
+        self.assertFalse(archive_history(self.artifact, self.site, trusted))
+        self.new["releaseNotes"]["en"] = "- Different notes"
+        (self.artifact / "stable/latest.json").write_text(json.dumps(self.new))
+        with self.assertRaises(ValueError):
+            archive_history(self.artifact, self.site, trusted)
 
     def test_older_stable_is_rejected(self):
         self.new["versionCode"] = 99
