@@ -12,7 +12,15 @@ runs:
       run: |
         set -euo pipefail
         sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-        image="$sdk/system-images/android-35/google_apis/x86_64"
+        tag="${CI_IMAGE_TAG:-google_apis}"
+        case "$tag" in
+          default) cache_tag=default ;;
+          google_apis) cache_tag=google-apis ;;
+          *) echo "Unknown system image" >&2; exit 2 ;;
+        esac
+        image="$sdk/system-images/android-35/$tag/x86_64"
+        echo "cache-tag=$cache_tag" >> "$GITHUB_OUTPUT"
+        echo "API 35 system image: $tag"
         echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
         echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
         echo "image=$image" >> "$GITHUB_OUTPUT"
@@ -25,13 +33,13 @@ runs:
         fi
     # The SDK caches contain only public SDK packages, never the application's data.
     - name: Restore Android 35 system image
-      if: steps.sdk.outputs.image-installed != 'true'
+      if: env.CI_SKIP_SDK_CACHE != 'true' && steps.sdk.outputs.image-installed != 'true'
       uses: actions/cache@v4
       with:
         path: ${{ steps.sdk.outputs.image }}
-        key: android-image-api35-google-apis-x86_64-v1-${{ runner.os }}-${{ runner.arch }}
+        key: android-image-api35-${{ steps.sdk.outputs.cache-tag }}-x86_64-v1-${{ runner.os }}-${{ runner.arch }}
     - name: Restore Android emulator SDK
-      if: steps.sdk.outputs.emulator-installed != 'true'
+      if: env.CI_SKIP_SDK_CACHE != 'true' && steps.sdk.outputs.emulator-installed != 'true'
       uses: actions/cache@v4
       with:
         path: ${{ steps.sdk.outputs.emulator }}
@@ -43,6 +51,7 @@ runs:
     # Exact match only: incompatible packages, hardware, or paths must cold boot.
     - name: Restore clean AVD snapshot
       id: avd
+      if: env.CI_SKIP_SDK_CACHE != 'true'
       uses: actions/cache/restore@v4
       continue-on-error: true
       with:

@@ -4,7 +4,13 @@ set -euo pipefail
 : "${RUNNER_TEMP:?GitHub Actions runner required}"
 sdk="${ANDROID_HOME:?ANDROID_HOME is required}"
 manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
-image="$sdk/system-images/android-35/google_apis/x86_64"
+tag="${CI_IMAGE_TAG:-google_apis}"
+case "$tag" in
+  default|google_apis) ;;
+  *) echo "Unknown system image" >&2; exit 2 ;;
+esac
+image="$sdk/system-images/android-35/$tag/x86_64"
+package="system-images;android-35;$tag;x86_64"
 adb="$sdk/platform-tools/adb"
 emulator="$sdk/emulator/emulator"
 name=imageoverlay-ci
@@ -22,7 +28,7 @@ prepare() {
   local packages=() started=$SECONDS
   [[ -x "$adb" ]] || packages+=("platform-tools")
   [[ -x "$emulator" && -f "$sdk/emulator/package.xml" ]] || packages+=("emulator")
-  [[ -f "$image/system.img" && -f "$image/package.xml" ]] || packages+=("system-images;android-35;google_apis;x86_64")
+  [[ -f "$image/system.img" && -f "$image/package.xml" ]] || packages+=("$package")
   if (( ${#packages[@]} )); then
     "$manager" --sdk_root="$sdk" "${packages[@]}"
   fi
@@ -38,7 +44,7 @@ prepare() {
   # Match CPU features and OS image family, as VM snapshots are host-sensitive.
   fingerprint=$({
     sha256sum scripts/start_ci_emulator.sh .github/actions/android-emulator/action.yml "$image/package.xml" "$sdk/emulator/package.xml"
-    printf '%s\n' "$sdk" "$ANDROID_AVD_HOME" "${ImageOS:-unknown}"
+    printf '%s\n' "$sdk" "$ANDROID_AVD_HOME" "$package" "${ImageOS:-unknown}"
     uname -m
     awk -F: '/^vendor_id|^model name|^flags/ && !seen[$1]++ {print}' /proc/cpuinfo
   } | sha256sum | cut -d ' ' -f1)
@@ -50,7 +56,7 @@ prepare() {
 create_clean_avd() {
   rm -rf -- "$ANDROID_AVD_HOME"
   mkdir -p "$ANDROID_AVD_HOME"
-  echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n "$name" -k "system-images;android-35;google_apis;x86_64" -p "$avd"
+  echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n "$name" -k "$package" -p "$avd"
   test -f "$avd/config.ini"
   "$emulator" -list-avds | grep -Fx "$name"
 }

@@ -11,16 +11,16 @@ import sys
 
 SHARDS = {
     "editor": {
-        "legacy": ("gesture-picker", "input-safety"),
+        "legacy": ("gesture-picker", "input-safety", "language"),
         "additional": ("editor",),
     },
     "lifecycle": {
-        "legacy": ("rotation", "overlay-sync", "language"),
+        "legacy": ("rotation", "overlay-sync"),
         "additional": ("overlay",),
     },
     "saved-sets": {
         "legacy": ("saved-sets",),
-        "additional": ("about",),
+        "additional": ("about", "missing-set"),
     },
     "collection": {
         "legacy": ("multi-image",),
@@ -66,7 +66,10 @@ def main():
     """Accept only an explicitly named shard."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shard", choices=SHARDS, required=True)
-    run_shard(parser.parse_args().shard)
+    shard = parser.parse_args().shard
+    from ui_session import session
+    with session():
+        run_shard(shard)
 
 
 if __name__ == "__main__":

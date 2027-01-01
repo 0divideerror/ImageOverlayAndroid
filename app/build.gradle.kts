@@ -8,9 +8,10 @@ plugins {
 }
 android {
     namespace = "io.github.zerodivideerror.imageoverlay"
-    compileSdk = 35
+    compileSdk = if (providers.gradleProperty("uiPilot").isPresent) 36 else 35
     defaultConfig {
         applicationId = "io.github.zerodivideerror.imageoverlay"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 28
         targetSdk = 35
         versionCode = 12
@@ -43,7 +44,12 @@ android {
     }
 }
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
-dependencies { testImplementation("junit:junit:4.13.2") }
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.4.1")
+}
 
 
 // Report the entire application (including currently uncovered Android UI code).

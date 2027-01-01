@@ -9,6 +9,8 @@ import sys
 import time
 import traceback
 import xml.etree.ElementTree as ET
+
+import ui_session
 from pathlib import Path
 
 # Use the same synthetic fixtures and persisted-state decoder as the optional
@@ -72,6 +74,8 @@ def hierarchy():
     path = "/sdcard/extra-regression.xml"
     try:
         def dump():
+            if ui_session.active():
+                return ui_session.request("snapshot")["xml"]
             return command(f"rm -f {path} && uiautomator dump {path} >/dev/null && cat {path}")
         root = ET.fromstring(measured("hierarchy", dump))
         return root if root.tag == "hierarchy" and next(root.iter("node"), None) is not None else None
@@ -121,16 +125,34 @@ def visible_labels(root):
             and (node.get("text") or node.get("content-desc"))][:60]
 
 
-def find(label, *, prefix=False, enabled=None, scroll=None, package=None, dialog=False):
+def find(label, *, prefix=False, enabled=None, scroll=None, package=None, dialog=False, focused=False, tap_limit=None):
     """Poll a fresh UI tree and scroll within the real viewport only when necessary."""
     root = None
     previous_labels = None
     alternate = False
     for _ in range(12 if scroll else 8):
+        if ui_session.active():
+            if focused:
+                coords = measured("hierarchy", lambda: ui_session.find(
+                    "text", label, timeout=1200, focused=True, package=PKG))
+                if coords:
+                    return coords
+                continue
+            coords = measured("hierarchy", lambda: ui_session.find(
+                "label", label, timeout=400 if scroll else 1200, prefix=prefix,
+                enabled=enabled, package=package, dialog=dialog))
+            if coords and (tap_limit is None or (coords[1]+coords[3])//2 < tap_limit):
+                return coords
+            if not scroll:
+                continue
         root = hierarchy()
         if root is not None:
             matches = []
-            for node in root.iter("node"):
+            # A multi-window snapshot is only for scroll geometry, never a selector result.
+            for node in (() if ui_session.active() else root.iter("node")):
+                if focused and (node.get("focused") != "true" or node.get("text") != label
+                                or node.get("package") != PKG):
+                    continue
                 values = (node.get("text", ""), node.get("content-desc", ""))
                 if dialog:
                     # Android AlertDialog renders button text in uppercase on some themes.
@@ -145,7 +167,7 @@ def find(label, *, prefix=False, enabled=None, scroll=None, package=None, dialog
                 if package and package not in node.get("package", ""):
                     continue
                 coords = rectangle(node)
-                if coords:
+                if coords and (tap_limit is None or (coords[1]+coords[3])//2 < tap_limit):
                     matches.append((node.get("clickable") == "true", coords))
             if matches:
                 return max(matches, key=lambda match: match[0])[1]
@@ -163,7 +185,16 @@ def find(label, *, prefix=False, enabled=None, scroll=None, package=None, dialog
                          f"visible labels={visible_labels(root)!r}")
 
 def click(label, *, prefix=False, scroll=None, dialog=False):
-    l, t, r, b = find(label, prefix=prefix, enabled=True, scroll=scroll, dialog=dialog)
+    """Scroll partially obscured controls clear of the three-button navigation bar."""
+    limit = None
+    if scroll == "down":
+        # AOSP can clamp the requested display override. Use the actual last
+        # (override or physical) height and reserve 48dp at the suite's 320dpi.
+        sizes = re.findall(r"size:\s*\d+x(\d+)", command("wm", "size"))
+        if not sizes:
+            raise AssertionError("Cannot determine the navigation bar boundary")
+        limit = int(sizes[-1]) - 96
+    l, t, r, b = find(label, prefix=prefix, enabled=True, scroll=scroll, dialog=dialog, tap_limit=limit)
     command("input", "tap", str((l+r)//2), str((t+b)//2))
 
 
@@ -173,17 +204,21 @@ def back():
 
 def replace_text(previous, value):
     """Replace the focused dialog text by real key input, and verify it."""
-    find(previous)
+    find(previous, focused=True)
     command("input", "keyevent", "KEYCODE_MOVE_END")
     command("input", "keyevent", *["KEYCODE_DEL"] * len(previous))
     command("input", "text", value.replace(" ", "%s"))
-    find(value)
+    find(value, focused=True)
 
 
 def cancel_picker():
     """Wait for a real interactive DocumentsUI hierarchy before sending Back."""
     wait_state("document picker opened", lambda s: "documentsui" in s["foreground"].lower())
     for _ in range(20):
+        if ui_session.active():
+            if ui_session.picker_ready():
+                break
+            continue
         root = hierarchy()
         if root is not None and any("documentsui" in n.get("package", "").lower()
                                     and n.get("clickable") == "true"
@@ -286,8 +321,23 @@ def about_regression():
     print("PASS: localized offline privacy and license; selection unchanged")
 
 
+def open_my_sets():
+    """Wait for the actual list window to receive touches before selecting a card."""
+    click("My sets")
+    deadline = time.monotonic() + 10
+    focus = ""
+    while time.monotonic() < deadline:
+        windows = command("dumpsys", "window")
+        focus = next((line for line in windows.splitlines() if "mCurrentFocus=" in line), "")
+        if PKG in focus and "MySetsActivity" in focus:
+            find("Search my sets")
+            return
+        time.sleep(.1)
+    raise AssertionError(f"My sets did not receive focus: {focus}")
+
+
 def saved_set_regressions():
-    """IMG-04/SET-01..08: restore exact fields, cancel mutations, reject invalid loads."""
+    """IMG-04/SET-01..08: restore exact fields and verify cancelled mutations."""
     seed("saved")
     find("Image selected")
     initial = state()
@@ -296,7 +346,7 @@ def saved_set_regressions():
     find("Tap to select an image")
     cleared = wait_state("selection cleared", lambda s: s["uri"] is None and not s["running"] and s["sourceExists"])
     assert cleared["sets"] == initial["sets"]
-    click("My sets")
+    open_my_sets()
     find("Save current set", enabled=False)
     click("Preview Reference receipt.", prefix=True)
     find("Restore the saved image, crop and page layout.")
@@ -306,7 +356,7 @@ def saved_set_regressions():
 
     seed("saved")
     old = named(state(), "Reference receipt")
-    click("My sets")
+    open_my_sets()
     click("Update Reference receipt")
     click("Cancel", dialog=True)
     assert named(state(), "Reference receipt") == old
@@ -322,20 +372,9 @@ def saved_set_regressions():
     restored = state()
     assert restored["cuts"] == "" and restored["overlap"] == 0 and restored["crop"] == [0, 0, 0, 0]
 
-    seed("missing-set")
-    before = state()
-    click("My sets")
-    click("Preview Missing receipt.", prefix=True)
-    find("The original image was deleted or cannot be accessed. Check the image or update the set.")
-    find("Load", enabled=False, dialog=True)
-    click("Cancel", dialog=True)
-    find("Preview Missing receipt.", prefix=True)
-    after = state()
-    assert editing(after) == editing(before) and after["sets"] == before["sets"]
-
     seed("two-sets")
     before = state()
-    click("My sets")
+    open_my_sets()
     click("Rename Reference receipt")
     replace_text("Reference receipt", "Other receipt")
     click("Save", dialog=True)
@@ -347,7 +386,22 @@ def saved_set_regressions():
     find("Preview Reference receipt.", prefix=True, scroll="up")
     after = state()
     assert after["sets"] == before["sets"] and after["sourceExists"]
-    print("PASS: saved set field restore and cancelled/invalid mutations")
+    print("PASS: saved set field restore and cancelled mutations")
+
+
+def missing_set_regression():
+    """Verify that a missing source disables loading without mutating the saved set."""
+    seed("missing-set")
+    before = state()
+    open_my_sets()
+    click("Preview Missing receipt.", prefix=True)
+    find("The original image was deleted or cannot be accessed. Check the image or update the set.")
+    find("Load", enabled=False, dialog=True)
+    click("Cancel", dialog=True)
+    find("Preview Missing receipt.", prefix=True)
+    after = state()
+    assert editing(after) == editing(before) and after["sets"] == before["sets"]
+    print("PASS: missing saved source prevents load and leaves state intact")
 
 
 CASES = {
@@ -355,6 +409,7 @@ CASES = {
     "overlay": overlay_regressions,
     "about": about_regression,
     "saved-sets": saved_set_regressions,
+    "missing-set": missing_set_regression,
 }
 
 

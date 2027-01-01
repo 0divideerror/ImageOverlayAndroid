@@ -138,27 +138,19 @@ jobs:
           fi
           test -f "$SDK/platforms/android-35/android.jar"
           test -x "$SDK/build-tools/35.0.0/apksigner"
-      - name: Test and build debug APK
-        run: gradle --no-daemon testDebugUnitTest jacocoDebugUnitTestReport lintDebug lintRelease assembleDebug assembleRelease
+      - name: Run unit tests, coverage, lint and release build
+        run: gradle --no-daemon testDebugUnitTest jacocoDebugUnitTestReport lintDebug lintRelease assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: ImageOverlay-coverage
           path: app/build/reports/jacoco/jacocoDebugUnitTestReport/
           if-no-files-found: error
-      - name: Audit packaged debug and unsigned release APKs
+      - name: Audit unsigned release APK
         shell: bash
         run: |
           set -euo pipefail
           analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
-          python3 scripts/audit_apk.py --variant debug --apk app/build/outputs/apk/debug/app-debug.apk --apkanalyzer "$analyzer" --license LICENSE --report build/security/debug.json
           python3 scripts/audit_apk.py --variant release --apk app/build/outputs/apk/release/app-release-unsigned.apk --apkanalyzer "$analyzer" --license LICENSE --report build/security/release-unsigned.json
-      - name: Verify debug APK signature
-        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ImageOverlay-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
       - name: Verify release signing configuration
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -203,9 +195,69 @@ jobs:
       - name: Cleanup signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/imageoverlay.jks"
+  ui-driver:
+    needs: ci-plan
+    if: needs.ci-plan.outputs.adb == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - id: version
+        run: echo "gradle=$(cat gradle-version.txt)" >> "$GITHUB_OUTPUT"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.version.outputs.gradle }}
+          # Only the unsigned UI build uses PR-scoped cache writes.
+          cache-read-only: false
+      - name: Build the preview and AndroidX APKs in parallel with lint and release
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36"
+          fi
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          gradle --no-daemon --build-cache --parallel -PuiDriver :app:assembleDebug :ui-driver:assembleDebug :ui-driver:assembleDebugAndroidTest
+      - name: Audit preview APK
+        run: |
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          python3 scripts/audit_apk.py --variant debug --apk app/build/outputs/apk/debug/app-debug.apk --apkanalyzer "$analyzer" --license LICENSE --report build/security/debug.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ImageOverlay-debug-security-audit
+          path: build/security/debug.json
+          if-no-files-found: warn
+      - name: Verify debug APK signature
+        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ImageOverlay-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Collect driver APKs
+        run: |
+          mkdir driver
+          cp ui-driver/build/outputs/apk/debug/ui-driver-debug.apk driver/
+          cp ui-driver/build/outputs/apk/androidTest/debug/ui-driver-debug-androidTest.apk driver/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-driver
+          path: driver/*.apk
+          if-no-files-found: error
+
   adb-shards:
     name: adb-shard / ${{ matrix.shard }}
-    needs: [ci-plan, build]
+    needs: ci-plan
+    permissions:
+      contents: read
+      actions: read
     if: needs.ci-plan.outputs.adb == 'true'
     strategy:
       fail-fast: false
@@ -215,18 +267,19 @@ jobs:
     timeout-minutes: 35
     env:
       ANDROID_SERIAL: emulator-5554
+      CI_IMAGE_TAG: default
       ADB_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: ImageOverlay-debug
-          path: ${{ runner.temp }}/apk
+      - name: Start timing the small dependency cache
+        run: echo "PIP_CACHE_START=$(date +%s)" >> "$GITHUB_ENV"
       - name: Cache Python package downloads
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/ci-pip-cache
           key: ci-pip-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements.txt') }}
+      - name: Avoid large restores on slow cache connections
+        run: bash scripts/prepare_ci_image.sh check-cache
       - name: Prepare ADB test dependencies
         env:
           PIP_CACHE_DIR: ${{ runner.temp }}/ci-pip-cache
@@ -237,14 +290,58 @@ jobs:
           fi
           python3 -m venv "$RUNNER_TEMP/demo-venv"
           "$RUNNER_TEMP/demo-venv/bin/pip" install -r requirements.txt
+      - name: Check for a cached AOSP image
+        if: env.CI_SKIP_SDK_CACHE != 'true'
+        id: image-cache
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-35/default/x86_64
+          key: android-image-api35-default-x86_64-v1-${{ runner.os }}-${{ runner.arch }}
+          lookup-only: true
+      - name: Check for an existing emulator SDK cache
+        if: env.CI_SKIP_SDK_CACHE != 'true'
+        id: sdk-cache
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: /usr/local/lib/android/sdk/emulator
+          key: android-emulator-sdk-v1-${{ runner.os }}-${{ runner.arch }}
+          lookup-only: true
+      - name: Prepare system image storage
+        env:
+          IMAGE_CACHE_HIT: ${{ steps.image-cache.outputs.cache-hit }}
+          SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
+          CI_RUNNER_KIND: ${{ runner.environment }}
+        run: bash scripts/prepare_ci_image.sh
       - name: Boot clean emulator
         id: boot
         uses: ./.github/actions/android-emulator
         with:
-          seed-snapshot: ${{ matrix.shard == 'editor' && 'true' || 'false' }}
+          seed-snapshot: ${{ env.CI_SKIP_SDK_CACHE != 'true' && github.ref == 'refs/heads/main' && (matrix.shard == 'editor' || matrix.shard == 'collection') && 'true' || 'false' }}
+      - name: Report image storage and device readiness
+        run: |
+          df -h "$ANDROID_HOME/system-images/android-35/$CI_IMAGE_TAG" "$ANDROID_HOME/emulator"
+          du -sh "$ANDROID_HOME/system-images/android-35/$CI_IMAGE_TAG/x86_64" "$ANDROID_HOME/emulator"
+      - name: Wait for this run's audited preview and driver
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/wait_for_ui_apks.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: ImageOverlay-debug
+          path: ${{ runner.temp }}/apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-driver
+          path: ${{ runner.temp }}/driver
       - name: Install the verified build artifact
         id: install
-        run: adb install -g "$RUNNER_TEMP/apk/app-debug.apk"
+        run: |
+          adb install -g "$RUNNER_TEMP/apk/app-debug.apk"
+          adb install "$RUNNER_TEMP/driver/ui-driver-debug.apk"
+          adb install "$RUNNER_TEMP/driver/ui-driver-debug-androidTest.apk"
       - name: Run this ADB shard (no video)
         run: '"$RUNNER_TEMP/demo-venv/bin/python" -u scripts/adb_shards.py --shard "$ADB_SHARD"'
       - name: Collect ADB diagnostics
@@ -279,7 +376,7 @@ jobs:
           fi
   # Stable required check; only the trusted change policy may justify skipping.
   ui-test:
-    needs: [ci-plan, metadata, build, adb-regression, app-sast, dependency-audit]
+    needs: [ci-plan, metadata, build, ui-driver, adb-regression, app-sast, dependency-audit]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -294,6 +391,7 @@ jobs:
           NPM_REQUIRED: ${{ needs.ci-plan.outputs.npm }}
           MAVEN_REQUIRED: ${{ needs.ci-plan.outputs.maven }}
           BUILD_RESULT: ${{ needs.build.result }}
+          DRIVER_RESULT: ${{ needs.ui-driver.result }}
           ADB_RESULT: ${{ needs.adb-regression.result }}
           SAST_RESULT: ${{ needs.app-sast.result }}
           AUDIT_RESULT: ${{ needs.dependency-audit.result }}
@@ -315,6 +413,7 @@ jobs:
             echo "::error::ADB regression result is $ADB_RESULT. See adb-shard logs for the failing case."
             exit 1
           fi
+          check "$ADB_REQUIRED" "$DRIVER_RESULT"
           check "$ADB_REQUIRED" "$ADB_RESULT"
           check "$SAST_REQUIRED" "$SAST_RESULT"
           [[ "$NPM_REQUIRED" == true || "$NPM_REQUIRED" == false ]]

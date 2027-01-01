@@ -13,6 +13,8 @@ import time
 import traceback
 import xml.etree.ElementTree as ET
 
+import ui_session
+
 PKG = "io.github.zerodivideerror.imageoverlay.preview"
 SERIAL = os.environ.get("ANDROID_SERIAL", "emulator-5554")
 ADB = ["adb", "-s", SERIAL]
@@ -31,7 +33,7 @@ def report_timing(name):
     now = time.monotonic()
     print(f"TIMING legacy/{name}: {now-case_started:.1f}s; "
           f"adb={PROFILE['adb_count']} calls/{PROFILE['adb_seconds']:.1f}s; "
-          f"hierarchy={PROFILE['hierarchy_count']} calls/{PROFILE['hierarchy_seconds']:.1f}s (included in adb)",
+          f"hierarchy={PROFILE['hierarchy_count']} calls/{PROFILE['hierarchy_seconds']:.1f}s (AndroidX queries timed separately when active)",
           flush=True)
     case_started = now
     for key in PROFILE:
@@ -66,6 +68,8 @@ def try_ui_hierarchy(path="/sdcard/window.xml"):
     # previous dump so a stale snapshot cannot accidentally satisfy an assertion.
     started = time.monotonic()
     try:
+        if ui_session.active():
+            return ET.fromstring(ui_session.request("snapshot")["xml"])
         # One shell round trip, still requiring a newly created XML document.
         quoted = shlex.quote(path)
         root = ET.fromstring(shell(f"rm -f {quoted} && uiautomator dump {quoted} >/dev/null && cat {quoted}"))
@@ -79,8 +83,25 @@ def try_ui_hierarchy(path="/sdcard/window.xml"):
     return root
 
 
+def device_bounds(attr, value, **filters):
+    """Time AndroidX element lookup separately from host shell commands."""
+    started = time.monotonic()
+    try:
+        for _ in range(2):
+            rect = ui_session.find(attr, value, timeout=5000, **filters)
+            if rect:
+                return rect
+        raise RuntimeError(f"UI element not found: {attr}={value!r}, {filters}")
+    finally:
+        PROFILE["hierarchy_count"] += 1
+        PROFILE["hierarchy_seconds"] += time.monotonic() - started
+
+
 def bounds(attr, value, prefix=False, clickable=False, enabled=False, focused=False):
     """Poll the accessibility hierarchy for the matching attribute and return its screen bounds."""
+    if ui_session.active():
+        return device_bounds(attr, value, prefix=prefix, clickable=clickable,
+                             enabled=True if enabled else None, focused=focused)
     for _ in range(6):
         root = try_ui_hierarchy()
         if root is None:
@@ -94,6 +115,8 @@ def bounds(attr, value, prefix=False, clickable=False, enabled=False, focused=Fa
 
 def toggle_bounds(name, text, enabled=True):
     """Wait for the named overlay toggle to have the expected text and enabled state."""
+    if ui_session.active():
+        return device_bounds("text", text, toggle=name, enabled=enabled)
     for _ in range(10):
         root = try_ui_hierarchy()
         if root is None:
@@ -142,7 +165,16 @@ def enter_text(value, previous=None):
 
 def pref_values():
     """Read persisted debug-app overlay settings from the emulator."""
-    root = ET.fromstring(shell(f"run-as {PKG} cat shared_prefs/overlay.xml"))
+    # SharedPreferences briefly replaces the XML during apply(). Never accept a
+    # partial document as empty state, and surface persistent read/parse failures.
+    for attempt in range(6):
+        try:
+            root = ET.fromstring(shell(f"run-as {PKG} cat shared_prefs/overlay.xml"))
+            break
+        except (ET.ParseError, subprocess.CalledProcessError):
+            if attempt == 5:
+                raise
+            time.sleep(.1)
     return {e.get("name"): e.get("value", e.text) for e in root}
 
 def wait_prefs(description, predicate, timeout=15):
@@ -517,6 +549,10 @@ def gesture_picker_case():
         if any("documentsui" in line.lower() for line in resumed):
             # Wait for a real interactive hierarchy; a resumed Activity alone can
             # still be blocked on provider initialization.
+            if ui_session.active():
+                if ui_session.picker_ready():
+                    break
+                continue
             picker = try_ui_hierarchy("/sdcard/picker.xml")
             if picker is not None and any("documentsui" in n.get("package","").lower() and n.get("enabled")=="true" and n.get("clickable")=="true" for n in picker.iter("node")):
                 break
@@ -617,6 +653,24 @@ def language_case():
     report_timing("language")
 
 
+def open_saved_preview(name):
+    """Tap once after the new My Sets window has focus and the card stops moving."""
+    label = name + " のプレビュー"
+    previous = bounds("content-desc", label, prefix=True, enabled=True)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        windows = shell("dumpsys window").decode()
+        focus = next((line for line in windows.splitlines() if "mCurrentFocus=" in line), "")
+        if PKG in focus and "MySetsActivity" in focus:
+            current = bounds("content-desc", label, prefix=True, enabled=True)
+            if current == previous:
+                tap_bounds(current)
+                return
+            previous = current
+        time.sleep(.1)
+    raise AssertionError(f"Preview did not settle: {name}, focus={focus}")
+
+
 def saved_sets_case():
     """Verify real saved-set CRUD, search, restore and missing source handling."""
     # Save a named set, clear the selection, and restore the source and page overlap.
@@ -637,7 +691,7 @@ def saved_sets_case():
     tap_bounds(bounds("content-desc","画像の選択を解除"))
     assert_no_selection()
     press("マイセット")
-    tap_bounds(bounds("content-desc","DemoSet のプレビュー",prefix=True))
+    open_saved_preview("DemoSet")
     bounds("text","保存時の画像・トリミング・ページ分割を復元します。")
     press("読み込み")
     bounds("text","画像を選択しました")
@@ -668,7 +722,7 @@ def saved_sets_case():
     tap_bounds(bounds("content-desc","画像の選択を解除"))
     assert_no_selection()
     press("マイセット")
-    tap_bounds(bounds("content-desc","DemoRenamed のプレビュー",prefix=True))
+    open_saved_preview("DemoRenamed")
     bounds("text","保存時の画像・トリミング・ページ分割を復元します。")
     press("読み込み")
     bounds("text","画像を選択しました")
@@ -678,7 +732,7 @@ def saved_sets_case():
     assert_no_selection()
     shell(f"run-as {PKG} rm files/demo.png")
     press("マイセット")
-    tap_bounds(bounds("content-desc","DemoRenamed のプレビュー",prefix=True))
+    open_saved_preview("DemoRenamed")
     bounds("text","元画像が削除されたか、アクセスできません。元画像を確認するか、セットを更新してください。")
     shell("input keyevent KEYCODE_BACK")
     tap_bounds(bounds("content-desc","DemoRenamed を削除"))
@@ -751,7 +805,7 @@ def multi_image_case():
     tap_bounds(bounds("content-desc","画像の選択を解除"))
     assert_no_selection()
     press("マイセット")
-    tap_bounds(bounds("content-desc","MultiSet のプレビュー",prefix=True))
+    open_saved_preview("MultiSet")
     bounds("text","保存時の画像・トリミング・ページ分割を復元します。")
     press("読み込み")
     bounds("text","画像を選択しました")
