@@ -22,8 +22,8 @@
 |---|---|---|
 | Android CI / ci-plan, metadata | 全PR、main push、vタグ、手動 | 変更分類、スクリプトテスト、リリースノート検証 |
 | Android CI / build | 変更分類で必要、main push、vタグ、手動 | JVMテスト、JaCoCo、Lint、APKビルド・署名・監査 |
-| Android CI / ui-driver | ADB回帰が必要な場合 | アプリと並列でテスト専用APKをビルド |
-| Android CI / adb-regression | 変更分類で必要、同じrun内のbuild成功後 | 4シャードの全成功を要求する集約ジョブ（録画なし） |
+| Android CI / ui-driver | ADB回帰が必要な場合 | preview APKのビルド・監査・署名検証とテスト専用APKのビルド |
+| Android CI / adb-regression | 変更分類で必要、同じrun内の4シャード終了後 | 4シャードの全成功を要求する集約ジョブ（録画なし） |
 | Android CI / dependency-audit, app-sast | 変更分類で必要、main push、vタグ、手動 | 必要な依存監査・ソース監査。定期依存監査は全実行 |
 | Android CI / ui-test | 常に実行 | 必須ゲート。分類・メタデータと全対象ジョブの成功を要求。対象外以外のskip・失敗・取消は不可 |
 | Manual locator E2E | 手動のみ | モデル非依存E2Eの全16ケースを独立して実行。失敗トレース・logcatを保持 |
@@ -84,12 +84,12 @@ python scripts/adb_shards.py --shard editor
 
 | shard | 従来回帰 | 追加回帰 |
 |---|---|---|
-| editor | gesture-picker, input-safety | editor |
-| lifecycle | rotation, overlay-sync, language | overlay |
+| editor | gesture-picker, input-safety, language | editor |
+| lifecycle | rotation, overlay-sync | overlay |
 | saved-sets | saved-sets | about |
 | collection | multi-image | saved-sets |
 
-同じrunの1回のビルドで生成・監査したAPKを各シャードに配布する。各シャードは別Runner・別使い捨てAVDで同時実行し、同じAVD内の操作は直列にする。失敗したシャードが他のシャードをキャンセルしない。全ケースの割り当てが重複・欠損なしであることをホストテストで検証し、`adb-regression` はmatrix全体成功を要求、trusted mergeは個々の4シャードの成功も要求する。必須ゲート・タグ時の検証を維持する。
+ci-planの後、build（JVMテスト・Lint・リリース）、ui-driver（previewとテストAPK）、各シャードのエミュレータ準備を並列実行する。端末準備後に各シャードが同じrunの最新ui-driverジョブの成功を読み取り専用のActions APIで確認する。失敗・スキップ・待機上限超過時はインストールせずに失敗する。APKのダウンロードは同じrunに限定し、全シャードで同じ監査済みpreviewを使用する。ui-testはbuildとui-driverの両方の結果を確認する。各シャードは別Runner・別使い捨てAVDで同時実行し、同じAVD内の操作は直列にする。失敗したシャードが他のシャードをキャンセルしない。全ケースの割り当てが重複・欠損なしであることをホストテストで検証し、`adb-regression` はmatrix全体成功を要求、trusted mergeは個々の4シャードの成功も要求する。必須ゲート・タグ時の検証を維持する。
 
 Run 53054225173 は追加 saved-sets の途中で失敗。計測した約567秒のうち約442秒をUI階層取得が占めた。これを基に仮配分し、各シャードで追加回帰を先に実施する。各ジョブのwall time・総runner時間・cache hit/missを記録し、遅いシャードを再分割する。5分未満を目標とするが、実エミュレータの全シャード成功と計測までは達成として扱わない。
 
@@ -97,7 +97,7 @@ Run 53054225173 は追加 saved-sets の途中で失敗。計測した約567秒�
 
 システムイメージに加え、Runnerに未導入のEmulator SDK本体と必須ADB回帰用Pythonパッケージのダウンロードをキャッシュする。ADB・手動locator・デモは共通の起動アクションを使用する。
 
-AVDのQuick Bootキャッシュは、正確なSDKパッケージ、CPU特徴、OSイメージ系列、SDK/AVD配置パス、起動スクリプトおよびアクションのハッシュで分離する。キャッシュミス時に editor シャードのみクリーンなAVDを起動・停止して初期スナップショットを作り、APKやテストfixtureをインストールする前に保存する。保存対象は専用AVDディレクトリのみで、ホストのADB秘密鍵やアプリの実行状態、テスト結果は含めない。PRのキャッシュはGitHub ActionsのPRスコープに閉じ、mainのキャッシュとは分離される。
+AVDのQuick Bootキャッシュは、正確なSDKパッケージ、CPU特徴、OSイメージ系列、SDK/AVD配置パス、起動スクリプトおよびアクションのハッシュで分離する。mainブランチでのキャッシュミス時に editor と collection の2シャードがクリーンなAVDを起動・停止して初期スナップショットを作り、APKやテストfixtureをインストールする前に保存する。保存対象は専用AVDディレクトリのみで、ホストのADB秘密鍵やアプリの実行状態、テスト結果は含めない。PRは互換性のある既存スナップショットを利用し、ミス時は保存用の追加起動を省いてコールドブートする。
 
 テスト開始時はスナップショット保存を無効にする。復元起動が60秒以内にADB・Package Managerの準備まで完了しなければ、専用AVDを削除してクリーン起動する。キャッシュ作成・復元失敗は通常のクリーン起動を妨げない。テスト本体の成功条件は変更しない。
 

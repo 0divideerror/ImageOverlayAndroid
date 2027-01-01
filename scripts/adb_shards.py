@@ -11,11 +11,11 @@ import sys
 
 SHARDS = {
     "editor": {
-        "legacy": ("gesture-picker", "input-safety"),
+        "legacy": ("gesture-picker", "input-safety", "language"),
         "additional": ("editor",),
     },
     "lifecycle": {
-        "legacy": ("rotation", "overlay-sync", "language"),
+        "legacy": ("rotation", "overlay-sync"),
         "additional": ("overlay",),
     },
     "saved-sets": {
