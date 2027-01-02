@@ -68,13 +68,54 @@ try {
   await page.goto(`http://127.0.0.1:${port}/index.html`);
   // Platform guidance and Android download link follow the selected language.
   assert.equal(
-    await page.locator("#platform-title").textContent(),
-    "iPhoneではSafariを推奨",
+    (await page.locator("#platform-title").textContent()).trim(),
+    "対応環境・Android版アプリ",
   );
   assert.equal(
     await page.locator("#android-link").getAttribute("href"),
     "https://0divideerror.github.io/imageoverlay-site/",
   );
+  // Non-Android clients start collapsed and can open and close the notice.
+  assert.equal(
+    await page.locator("#platform-note").evaluate((el) => el.open),
+    false,
+  );
+  assert.equal(await page.locator("#android-link").isVisible(), false);
+  await page.locator("#platform-title").click();
+  assert.equal(await page.locator("#android-link").isVisible(), true);
+  await page.locator("#platform-title").click();
+  assert.equal(await page.locator("#android-link").isVisible(), false);
+
+  // Android visitors see the native app link immediately; closing it remains
+  // respected when the user switches the UI language.
+  const android = await browser.newPage({
+    userAgent:
+      "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36",
+    locale: "ja-JP",
+  });
+  try {
+    await android.goto(`http://127.0.0.1:${port}/index.html`);
+    assert.equal(
+      await android.locator("#platform-note").evaluate((el) => el.open),
+      true,
+    );
+    assert.equal(await android.locator("#android-link").isVisible(), true);
+    await android.locator("#platform-title").click();
+    await android.locator("#language").click();
+    assert.equal(
+      await android.locator("#platform-note").evaluate((el) => el.open),
+      false,
+    );
+    assert.equal(await android.locator("#android-link").isVisible(), false);
+    await android.locator("#platform-title").click();
+    assert.equal(await android.locator("#android-link").isVisible(), true);
+    assert.equal(
+      await android.locator("#android-link").getAttribute("href"),
+      "https://0divideerror.github.io/imageoverlay-site/en/",
+    );
+  } finally {
+    await android.close();
+  }
   const text = async (id, expected) =>
     page.waitForFunction(
       ([id, value]) => document.getElementById(id)?.textContent === value,
@@ -122,8 +163,8 @@ try {
   await page.locator("#language").click();
   await page.waitForFunction(() => document.documentElement.lang === "en");
   assert.equal(
-    await page.locator("#platform-title").textContent(),
-    "Safari recommended on iPhone",
+    (await page.locator("#platform-title").textContent()).trim(),
+    "Browser support & Android app",
   );
   assert.equal(
     await page.locator("#android-link").getAttribute("href"),
