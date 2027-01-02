@@ -547,6 +547,8 @@ async function prepareAndOpen() {
         video.loop = false;
         video.src = movieURL;
         video.load();
+        // Safari's tested seek workflow starts decoding before the first seek.
+        video.play().catch(() => {});
       } catch {
         if (id !== generation) return;
         // Preserve the existing single-page mode when AVC encoding fails.
@@ -694,7 +696,7 @@ function openPiP(automatic: boolean) {
       stopPlayback("unsupported");
       return;
     }
-    if (!pagedMovie) video.play().catch(rejected);
+    video.play().catch(rejected);
     if (safari) {
       video.webkitSetPresentationMode?.("picture-in-picture");
       if (actualPiP()) pipChanged();
@@ -745,7 +747,7 @@ video.addEventListener("seeked", () => {
   controls();
 });
 video.addEventListener("play", () => {
-  if (ready && pagedMovie) video.pause();
+  if (ready && pagedMovie && inPiP) video.pause();
 });
 $("stop").onclick = () => stopPlayback("stopped");
 $("language").onclick = () => {
