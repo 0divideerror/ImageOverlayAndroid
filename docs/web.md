@@ -22,7 +22,14 @@
 - 画像の永続化・アップロードは行わない。Object URLを画像ごとに所有し、個別除外・終了時に解放する。
 - ブラウザ内の動画生成は約4秒。表示準備完了後の別クリックでPiP開始する。Liveは実験的。対応しないブラウザはエラーを表示する。
 - `npm test` で共通ジオメトリの回帰を検証する。検証ワークフローでは本番と同じVite出力をHTTPで配信し、Playwrightで合成画像の選択、編集、分割・ページ送り、並べ替え、削除、表示準備・停止、外部ネットワーク要求がないことを確認する。
-- PiPの実機動作は [experiment/ios-pip](https://github.com/0divideerror/ImageOverlayAndroid/tree/experiment/ios-pip/experiments/ios-pip/web) の基本方式を検証済み。本アプリのSafari操作・選択画像・長時間利用は別途実機確認が必要。
+- PiPの基本方式は [experiment/ios-pip](https://github.com/0divideerror/ImageOverlayAndroid/tree/experiment/ios-pip/experiments/ios-pip/web) で検証済み。
+
+### 初版の実機検証（2027-01-02 JST）
+
+- AWS Device Farmの物理iPhone 18 Pro Max（iOS 27.0、Safari）で `d15136e` のVite本番JS/CSSを検証し、テストは成功した。
+- Device Farmの写真ピッカーが不安定なため、[検証専用ページ](https://github.com/0divideerror/ImageOverlayAndroid/tree/150ae3d5e9d77bf0f82dc9e3d423c49b41c588a7/devicefarm-web-preview) から合成PNG2枚を標準のFileListへ投入した。本番コードの読み込み処理・ページ分割と重なり設定・録画・PiP開始/停止・ページ送りを利用し、検証専用コードは配布しない。
+- 1枚目を2ページに分割して全3ページとなること、Settings上で5・20・60秒後も画像が見えること、停止後に2枚目へ切り替え再表示できることをスクリーンショットと画素判定で確認した。
+- OSの写真ピッカー自体、実機上のドラッグによるトリミング、60秒を超える表示、他のiOSバージョンは未検証。通常の更新はCIで回帰検証し、PiP・動画生成の変更やiOSメジャー更新時は実機確認する。
 
 ## 技術構成と依存関係管理
 
