@@ -15,9 +15,9 @@ class ReleaseNotesTest(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name)
-        (self.root/"app").mkdir()
+        (self.root/"android/app").mkdir(parents=True)
         (self.root/"release-notes").mkdir()
-        self.build=self.root/"app/build.gradle.kts"
+        self.build=self.root/"android/app/build.gradle.kts"
         self.build.write_text('versionName = "1.2.3"\nversionCode = 9\n')
         self.path=self.root/"release-notes/1.2.3.json"
         self.data={"versionName":"1.2.3","versionCode":9,"changes":[{"category":"feature","ja":"新機能","en":"New feature"}]}

@@ -27,7 +27,7 @@ class ChangePolicyTests(unittest.TestCase):
                                   ("e2e/package.json", "modified")]), {"formal", "npm"})
 
     def test_unknown_shared_or_sensitive_inputs_run_all(self):
-        for p in ("app/src/main/A.kt", "app/build.gradle.kts", "requirements.txt",
+        for p in ("android/app/src/main/A.kt", "android/app/build.gradle.kts", "requirements.txt",
                   "security/exceptions.json", "e2e/fixture.py", "scripts/capture_demo.py",
                   ".github/workflows/android.yml", "release-notes/next-release.json", "unknown"):
             self.assertEqual(classify([(p, "modified")]), FULL, p)

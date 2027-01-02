@@ -14,5 +14,9 @@ dependencyResolutionManagement {
 }
 rootProject.name = "ImageOverlayAndroid"
 include(":app")
+project(":app").projectDir = file("android/app")
 // Keep instrumentation dependencies out of application and release builds.
-if (providers.gradleProperty("uiDriver").isPresent) include(":ui-driver")
+if (providers.gradleProperty("uiDriver").isPresent) {
+    include(":ui-driver")
+    project(":ui-driver").projectDir = file("android/ui-driver")
+}

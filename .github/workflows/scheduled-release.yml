@@ -45,7 +45,7 @@ jobs:
           from pathlib import Path
           sys.path.insert(0, "scripts")
           from generate_release_notes import app_version, load_notes
-          version, code = app_version(Path("app/build.gradle.kts"))
+          version, code = app_version(Path("android/app/build.gradle.kts"))
           marker = json.loads(Path("release-notes/next-release.json").read_text(encoding="utf-8"))
           if marker != {"versionName": version, "versionCode": code}:
               raise ValueError("Prepared release does not match the application")
@@ -138,8 +138,8 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == schedule && "$(TZ=Asia/Tokyo date +%u)" != 7 ]]; then exit 0; fi
           if ! git show-ref --verify --quiet refs/remotes/origin/develop; then exit 0; fi
           if git diff --quiet HEAD origin/develop -- release-notes/next-release.json; then exit 0; fi
-          if git diff --quiet HEAD origin/develop -- app/src/main build.gradle.kts gradle libs.versions.toml; then
-            if ! git diff HEAD origin/develop -- app/build.gradle.kts | grep -Eq '^[+-][^+-].*(Implementation|implementation|api\(|runtimeOnly)'; then exit 0; fi
+          if git diff --quiet HEAD origin/develop -- android/app/src/main build.gradle.kts gradle libs.versions.toml; then
+            if ! git diff HEAD origin/develop -- android/app/build.gradle.kts | grep -Eq '^[+-][^+-].*(Implementation|implementation|api\(|runtimeOnly)'; then exit 0; fi
           fi
           sha=$(git rev-parse origin/develop)
           test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$GITHUB_SHA"

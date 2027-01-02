@@ -11,6 +11,10 @@ A simple native Android image overlay app. Keep walkthroughs, instructions, chec
 ![Version](https://img.shields.io/badge/version-1.5.2-335E55)
 ![License](https://img.shields.io/badge/license-non--commercial-blue)
 
+## Web edition (in development)
+
+A browser edition uses Safari Picture in Picture to show reference images. The initial editor supports multiple images, cropping and pagination. See [Web edition requirements](docs/web.md) for development status and platform limits.
+
 ## Demo
 
 <!-- demo:start -->

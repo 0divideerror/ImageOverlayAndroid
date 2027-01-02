@@ -29,7 +29,7 @@ GitHub Actionsでもテスト・Lint・APKビルドを実行し、JaCoCoのHTML�
 別途 API キーは不要です。専用の破棄可能な Android エミュレーター（API 35、起動済み）へデバッグAPKをインストールし、Python・Pillow・ADBで実際の画面操作を検証します。テストはエミュレーター内のデバッグアプリの設定を書き換えるため、普段使用する端末では実行しないでください。
 
 ```bash
-adb install -g app/build/outputs/apk/debug/app-debug.apk
+adb install -g android/app/build/outputs/apk/debug/app-debug.apk
 python scripts/capture_demo.py --e2e-only
 ```
 

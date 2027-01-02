@@ -11,6 +11,10 @@ Android用のシンプルな画像オーバーレイアプリです。攻略メ�
 ![Version](https://img.shields.io/badge/version-1.5.2-335E55)
 ![License](https://img.shields.io/badge/license-non--commercial-blue)
 
+## Web版（開発中）
+
+SafariのPiPで画像を表示するWeb版を同じリポジトリで開発しています。トリミング・ページ分割・複数画像に対応する初版を検証中です。公開前の開発情報は [Web版仕様](docs/web.md) を参照してください。
+
 ## デモ
 
 <!-- demo:start -->

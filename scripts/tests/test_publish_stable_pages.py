@@ -69,9 +69,9 @@ class StablePagesTests(unittest.TestCase):
 
     def test_history_appends_verified_notes_once(self):
         trusted = Path(self.tmp.name) / "trusted"
-        (trusted / "app").mkdir(parents=True)
+        (trusted / "android/app").mkdir(parents=True)
         (trusted / "release-notes").mkdir()
-        (trusted / "app/build.gradle.kts").write_text('versionName = "1.8.0"\nversionCode = 14\n')
+        (trusted / "android/app/build.gradle.kts").write_text('versionName = "1.8.0"\nversionCode = 14\n')
         changes = [{"category": "feature", "ja": "新機能", "en": "New feature"}]
         record = {"versionName": "1.8.0", "versionCode": 14, "changes": changes}
         (trusted / "release-notes/1.8.0.json").write_text(json.dumps(record))
