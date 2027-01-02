@@ -73,12 +73,13 @@ internal class UpdateCheck(
         cancel()
         val ticket = generation
         val installed = installedCode(activity)
+        val version = installedName(activity)
         UpdateSettings.recordAttempt(activity, System.currentTimeMillis())
         job =
             executor.submit {
                 val result =
                     runCatching {
-                        UpdatePolicy.newest(installed, preview, UpdateMetadata.fetch(preview))
+                        UpdatePolicy.newest(installed, version, UpdateMetadata.fetch(preview))
                     }
                 main.post {
                     if (ticket == generation && !activity.isFinishing && !activity.isDestroyed) complete(result)
