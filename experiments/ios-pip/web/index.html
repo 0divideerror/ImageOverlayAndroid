@@ -10,9 +10,9 @@ button.active,#pip{color:#092a28;background:#73e6c4}button:disabled{opacity:.45}
 p,pre{font-size:13px;color:#c6d3ef;white-space:pre-wrap;overflow-wrap:anywhere}input{max-width:100%}
 </style>
 <small>IMAGEOVERLAY / WEB TEST</small><h1>Safari PiP 表示テスト</h1>
-<video playsinline muted loop controls></video>
+<video playsinline muted loop></video>
 <nav><button id="control">MP4</button><button id="record">Canvas MP4</button><button id="live">Live</button></nav>
-<nav><button id="play">Play</button><button id="pip">Start PiP</button><button id="stop">Stop</button></nav>
+<nav><button id="play">Play source</button><button id="pip">Start PiP</button><button id="stop">Stop</button></nav>
 <p>画像を選ぶと端末内で動画を作ります。画像の送信はありません。</p>
 <input type="file" accept="image/*" id="file"><pre></pre>
 <script>
@@ -50,7 +50,7 @@ for(const id of ['control','record','live'])$(id).onclick=()=>select(id);
 for(const e of ['loadeddata','playing','pause','ended','webkitpresentationmodechanged','enterpictureinpicture','leavepictureinpicture','error'])v.addEventListener(e,()=>log(e+(v.error?' '+v.error.code:'')));
 document.addEventListener('visibilitychange',()=>log('visibility'));
 $('play').onclick=()=>{v.muted=true;v.play().catch(e=>log(String(e)))};
-$('pip').onclick=async()=>{try{if(v.webkitSupportsPresentationMode?.('picture-in-picture'))v.webkitSetPresentationMode('picture-in-picture');else await v.requestPictureInPicture()}catch(e){log(String(e))}};
+$('pip').onclick=async()=>{try{if(v.paused){v.muted=true;v.play().catch(e=>log(String(e)))}if(v.webkitSupportsPresentationMode?.('picture-in-picture'))v.webkitSetPresentationMode('picture-in-picture');else await v.requestPictureInPicture()}catch(e){log(String(e))}};
 $('stop').onclick=async()=>{try{if(document.pictureInPictureElement)await document.exitPictureInPicture();else if(v.webkitPresentationMode==='picture-in-picture')v.webkitSetPresentationMode('inline');v.pause()}catch(e){log(String(e))}};
 $('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const src=URL.createObjectURL(f);try{const im=new Image();im.src=src;await im.decode();photo=im;select('record')}catch(err){log(String(err))}finally{URL.revokeObjectURL(src)}};
 select('control');
