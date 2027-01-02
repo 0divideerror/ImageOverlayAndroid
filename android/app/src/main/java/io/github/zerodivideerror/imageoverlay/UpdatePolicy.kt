@@ -41,15 +41,42 @@ internal object UpdatePolicy {
         return UpdateRelease(channel, code, version, SITE + apk, japanese, english)
     }
 
-    /** Select only strictly newer versions; prefer stable if publication codes ever tie. */
+    /** Compare numeric version components before the channel; a final release follows its preview. */
+    private fun order(version: String): VersionOrder {
+        require(version.length <= 64 && versionName.matches(version))
+        val parts = version.removeSuffix("-preview").split(".").map { it.toBigInteger() }
+        return VersionOrder(parts[0], parts[1], parts[2], !version.endsWith("-preview"))
+    }
+
+    /** A version key cannot overflow even for untrusted numeric metadata. */
+    private data class VersionOrder(
+        val major: java.math.BigInteger,
+        val minor: java.math.BigInteger,
+        val patch: java.math.BigInteger,
+        val stable: Boolean,
+    ) : Comparable<VersionOrder> {
+        /** Compare semantic precedence without considering Android's installation code. */
+        override fun compareTo(other: VersionOrder): Int =
+            compareValuesBy(this, other, { it.major }, { it.minor }, { it.patch }, { it.stable })
+    }
+
+    /** Select the newest installable semantic release; only previews can repeat a version name. */
     fun newest(
         installed: Long,
+        installedVersion: String,
         preview: Boolean,
         releases: List<UpdateRelease>,
-    ): UpdateRelease? =
-        releases
-            .filter { it.code > installed && (preview || it.channel == UpdateChannel.STABLE) }
-            .maxWithOrNull(compareBy<UpdateRelease> { it.code }.thenBy { it.channel == UpdateChannel.STABLE })
+    ): UpdateRelease? {
+        val current = order(installedVersion)
+        val stable = releases.filter { it.channel == UpdateChannel.STABLE }.maxOfOrNull { order(it.version) }
+        return releases
+            .filter { release ->
+                val candidate = order(release.version)
+                release.code > installed &&
+                    (release.channel == UpdateChannel.STABLE || (preview && (stable == null || candidate > stable))) &&
+                    (candidate > current || (candidate == current && release.channel == UpdateChannel.PREVIEW))
+            }.maxWithOrNull(compareBy<UpdateRelease> { order(it.version) }.thenBy { it.code })
+    }
 }
 
 /** Metadata channels have fixed URLs; input cannot select a remote host or path. */

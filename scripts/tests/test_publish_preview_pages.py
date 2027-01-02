@@ -31,7 +31,7 @@ class PagesTests(unittest.TestCase):
         (self.site / "en").mkdir(parents=True)
         old = metadata(100)
         (self.site / "preview.json").write_text(json.dumps(old))
-        (self.site / "latest.json").write_text(json.dumps({"versionCode": 110}))
+        (self.site / "latest.json").write_text(json.dumps({"versionCode": 110, "versionName": "1.6.0"}))
         (self.site / "stable.apk").write_bytes(b"stable")
         for path in ("index.html", "en/index.html"):
             (self.site / path).write_text(f'<a href="{old["apkUrl"]}">Preview</a>')
@@ -61,6 +61,11 @@ class PagesTests(unittest.TestCase):
 
     def test_rejects_preview_older_than_stable(self):
         self.update_source(metadata(105))
+        with self.assertRaises(ValueError):
+            mirror(self.artifact, self.site)
+
+    def test_rejects_preview_of_already_published_stable_even_with_higher_code(self):
+        (self.site / "latest.json").write_text(json.dumps({"versionCode": 110, "versionName": "1.7.0"}))
         with self.assertRaises(ValueError):
             mirror(self.artifact, self.site)
 

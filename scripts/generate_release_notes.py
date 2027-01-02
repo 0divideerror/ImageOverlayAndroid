@@ -23,6 +23,25 @@ def app_version(build_file):
         raise ValueError("Expected exactly one valid application version")
     return names[0],int(codes[0])
 
+def version_key(version):
+    """Compare numeric release components without lexicographic ordering."""
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise ValueError("Invalid release version")
+    return tuple(map(int, version.split(".")))
+
+
+def preview_base(planned, history):
+    """Keep a prepared future version; otherwise use the next published stable patch."""
+    target = version_key(planned)
+    stable = [version_key(item["tag_name"][1:]) for item in history
+              if not item["draft"] and not item["prerelease"]
+              and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", item["tag_name"])]
+    if stable:
+        major, minor, patch = max(stable)
+        target = max(target, (major, minor, patch + 1))
+    return ".".join(map(str, target))
+
+
 def load_notes(path,version,code):
     """Ensure the reviewed note record matches the app exactly and provides both languages."""
     data=json.loads(path.read_text(encoding="utf-8"))

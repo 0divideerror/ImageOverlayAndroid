@@ -14,11 +14,16 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 28
         targetSdk = 35
-        versionCode = 14
+        versionCode = 15
         providers.gradleProperty("distributionCode").orNull?.let { allocated ->
             versionCode = allocated.toInt().also { require(it in 13..2100000000) }
         }
-        versionName = "1.8.0"
+        versionName = "1.8.1"
+        providers.gradleProperty("distributionVersion").orNull?.let { allocated ->
+            require(providers.gradleProperty("distributionPreview").orNull == "true")
+            require(allocated.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+")))
+            versionName = allocated
+        }
     }
     buildTypes {
         debug {

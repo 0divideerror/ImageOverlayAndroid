@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
+from generate_release_notes import preview_base
 from distribution import candidate_build_path, FULL, allocation, check_version, guard_history, required_jobs, safe_update, validate, validate_retry, audit_args
 
 
@@ -83,6 +84,24 @@ class ChannelTests(unittest.TestCase):
             for tag, code in [("previous", 4101), ("new", 4002), ("new", 3901)]:
                 with self.assertRaises(ValueError):
                     guard_history(history, tag, code)
+
+    def test_preview_base_tracks_stable_and_keeps_prepared_future_version(self):
+        history = [
+            {"tag_name": "v1.8.0", "draft": False, "prerelease": False},
+            {"tag_name": "v1.99.0", "draft": True, "prerelease": False},
+            {"tag_name": "preview-1.9.0-5001", "draft": False, "prerelease": True},
+        ]
+        self.assertEqual(preview_base("1.8.0", history), "1.8.1")
+        self.assertEqual(preview_base("1.7.9", history), "1.8.1")
+        self.assertEqual(preview_base("1.9.0", history), "1.9.0")
+        self.assertEqual(preview_base("1.10.0", []), "1.10.0")
+
+    def test_signed_preview_cannot_follow_same_or_older_stable(self):
+        history = [{"tag_name": "v1.8.0", "draft": False, "prerelease": False, "assets": []}]
+        for tag in ("preview-1.7.9-5001", "preview-1.8.0-5001"):
+            with self.assertRaises(ValueError):
+                guard_history(history, tag, 5001)
+        guard_history(history, "preview-1.8.1-5001", 5001)
 
     def test_dependency_flavor_changes_and_major_updates_need_review(self):
         self.assertTrue(safe_update("Bump com.google.guava:guava from 33.7.2-jre to 33.8.0-jre"))
