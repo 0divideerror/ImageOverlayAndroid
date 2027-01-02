@@ -32,7 +32,7 @@ flowchart TD
 | CropPreview | ソース座標とビュー座標の変換、枠・ページ境界・ズーム操作、描画 |
 | AboutActivity | バージョン、アプリ内言語のプライバシー・権限説明、同梱LICENSEの読み取り専用表示。画像データ・OverlayState・通信への依存なし。公式サイトと更新確認画面への明示的導線 |
 | UpdateActivity / UpdateCheck | 手動確認、独立した更新設定、結果表示。各画面のリクエスト世代・ワーカーを所有し、離脱時は破棄する |
-| UpdatePolicy / UpdateMetadata | 固定HTTPSメタデータ取得、サイズ・型・URL制約、チャネルとversionCode比較。APKは外部ブラウザへ委譲 |
+| UpdatePolicy / UpdateMetadata | 固定HTTPSメタデータ取得、サイズ・型・URL制約、versionNameの数値・チャネル順序とversionCodeによるインストール可能性の比較。APKは外部ブラウザへ委譲 |
 | MySetsActivity | 検索・名前変更・CRUD確認、選択画像検証、詳細時だけサムネイル取得 |
 | OverlayService | オーバーレイウィンドウとジェスチャー、現在ページ、起動・停止・通知 |
 | OverlayState | 選択、共通設定、保存セットの永続化、URI参照確認と解放要求 |
