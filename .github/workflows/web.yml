@@ -1,0 +1,77 @@
+name: Web CI
+on:
+  pull_request:
+    paths: ['web/**', '.github/workflows/web.yml', 'docs/specification.md', 'docs/web.md']
+  push:
+    branches: [develop, main]
+    paths: ['web/**', '.github/workflows/web.yml', 'docs/specification.md', 'docs/web.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test web/tests/*.test.mjs
+      - run: node --check web/app.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.52.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Browser interaction checks
+        run: |
+          python -m http.server 8123 --bind 127.0.0.1 --directory web > "$RUNNER_TEMP/web.log" 2>&1 &
+          trap 'kill $!' EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8123/ >/dev/null && break; sleep 1; done
+          python web/tests/browser.py
+      - name: Package static application
+        run: |
+          mkdir -p "$RUNNER_TEMP/web"
+          cp web/index.html web/style.css web/app.mjs web/geometry.mjs "$RUNNER_TEMP/web/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imageoverlay-web
+          path: ${{ runner.temp }}/web/
+          if-no-files-found: error
+  publish:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: imageoverlay-distribution-pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: imageoverlay-web
+          path: verified-web
+      - uses: actions/checkout@v4
+        with:
+          repository: 0divideerror/imageoverlay-site
+          ref: main
+          token: ${{ secrets.PAGES_PUBLISH_TOKEN }}
+          path: site
+      - name: Publish only the Web application
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p site/web
+          for f in index.html style.css app.mjs geometry.mjs; do
+            cp "verified-web/$f" "site/web/$f"
+          done
+          cd site
+          git add -- web/index.html web/style.css web/app.mjs web/geometry.mjs
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Publish verified ImageOverlay Web'
+          git push origin HEAD:main
