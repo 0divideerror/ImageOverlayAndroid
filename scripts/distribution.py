@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from ci_changes import FULL, required_jobs
-from generate_release_notes import app_version, generate
+from generate_release_notes import app_version, generate, preview_base, version_key
 
 PACKAGE = "io.github.zerodivideerror.imageoverlay"
 
@@ -76,6 +76,10 @@ def guard_history(history, tag, code):
         if (re.fullmatch(r"v\d+\.\d+\.\d+", previous) and tag.startswith("v")
                 and tuple(map(int, previous[1:].split("."))) >= tuple(map(int, tag[1:].split(".")))):
             raise ValueError("Stable version must increase")
+        if (re.fullmatch(r"v\d+\.\d+\.\d+", previous) and tag.startswith("preview-")
+                and not item.get("draft", False) and not item.get("prerelease", False)
+                and version_key(tag.removeprefix("preview-").rsplit("-", 1)[0]) <= version_key(previous[1:])):
+            raise ValueError("Preview must target a version newer than published stable")
         if previous == tag:
             raise ValueError("Release already exists")
         for asset in item["assets"]:
@@ -130,7 +134,10 @@ def verify():
     build.write_bytes(base64.b64decode(data["content"]))
     planned, revision = app_version(build)
     preview = branch == "develop"
-    if not preview:
+    history = release_history()
+    if preview:
+        planned = preview_base(planned, history)
+    else:
         marker = json.loads(Path("release-notes/next-release.json").read_text())
         if marker != {"versionName": planned, "versionCode": revision}:
             raise ValueError("Unprepared stable version")
@@ -142,7 +149,7 @@ def verify():
         raise ValueError("Wrong package")
     name = manifest("version-name")
     check_version(branch, name, int(manifest("version-code")), code, planned)
-    guard_history(release_history(), tag, code)
+    guard_history(history, tag, code)
     Path("verified.json").write_text(json.dumps(dict(branch=branch, sha=sha, name=name, code=code, tag=tag)))
 
 
