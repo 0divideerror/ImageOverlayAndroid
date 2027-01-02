@@ -30,7 +30,7 @@ The debug application ID is `io.github.zerodivideerror.imageoverlay.preview`, an
 No API key is required for the deterministic tests. Install the debug APK on a dedicated disposable Android emulator (API 35, already booted), then drive the real UI through Python, Pillow and ADB. These tests modify debug app settings; do not run them on your everyday device.
 
 ```bash
-adb install -g app/build/outputs/apk/debug/app-debug.apk
+adb install -g android/app/build/outputs/apk/debug/app-debug.apk
 python scripts/capture_demo.py --e2e-only
 ```
 

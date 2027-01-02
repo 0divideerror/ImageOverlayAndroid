@@ -30,6 +30,7 @@ jobs:
       sast: ${{ steps.plan.outputs.sast }}
       npm: ${{ steps.plan.outputs.npm }}
       maven: ${{ steps.plan.outputs.maven }}
+      web: ${{ steps.web-plan.outputs.required }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,6 +42,25 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: python3 scripts/ci_changes.py --event "$EVENT" --base "$BASE" --output "$GITHUB_OUTPUT"
+      - name: Select Web verification against the effective change
+        id: web-plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          # PRs touching only Android skip Web; dispatch/push and ambiguous comparisons verify it.
+          required=true
+          if [[ "$EVENT" == pull_request && -n "$BASE" ]] &&
+             git merge-base --is-ancestor "$BASE" HEAD &&
+             git diff --quiet "$BASE" HEAD -- web/ .github/workflows/web.yml .github/workflows/web-verify.yml .github/workflows/android.yml .github/dependabot.yml docs/specification.md docs/web.md; then
+            required=false
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+  web-check:
+    needs: ci-plan
+    if: needs.ci-plan.outputs.web == 'true'
+    uses: ./.github/workflows/web-verify.yml
   metadata:
     runs-on: ubuntu-latest
     steps:
@@ -83,7 +103,7 @@ jobs:
           scan() {
             docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
               --env SEMGREP_SEND_METRICS=off --env HOME=/tmp \
-              --mount "type=bind,src=$PWD/app/src/main/java,dst=/src,readonly" \
+              --mount "type=bind,src=$PWD/android/app/src/main/java,dst=/src,readonly" \
               --mount "type=bind,src=$PWD/security,dst=/rules,readonly" \
               --workdir /src "$scanner" semgrep scan --config /rules/app-rules.yml --metrics off \
               --disable-version-check --no-git-ignore --strict --json --error "$1"
@@ -108,7 +128,7 @@ jobs:
           import json
           from pathlib import Path
           data=json.load(open("build/security/semgrep.json"))
-          expected={str(p.relative_to("app/src/main/java")) for p in Path("app/src/main/java").rglob("*.kt")}
+          expected={str(p.relative_to("android/app/src/main/java")) for p in Path("android/app/src/main/java").rglob("*.kt")}
           scanned={p.removeprefix("/src/").removeprefix("./").removeprefix("src/") for p in data["paths"]["scanned"]}
           assert expected and expected <= scanned, (expected-scanned,scanned)
           assert not data["errors"], data["errors"]
@@ -146,8 +166,8 @@ jobs:
         with:
           name: ImageOverlay-lint
           path: |
-            app/build/reports/lint-results-debug.*
-            app/build/reports/lint-results-release.*
+            android/app/build/reports/lint-results-debug.*
+            android/app/build/reports/lint-results-release.*
           if-no-files-found: warn
   build:
     needs: ci-plan
@@ -163,19 +183,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ImageOverlay-coverage
-          path: app/build/reports/jacoco/jacocoDebugUnitTestReport/
+          path: android/app/build/reports/jacoco/jacocoDebugUnitTestReport/
           if-no-files-found: error
       - name: Audit unsigned release APK
         shell: bash
         run: |
           set -euo pipefail
           analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
-          python3 scripts/audit_apk.py --variant release --apk app/build/outputs/apk/release/app-release-unsigned.apk --apkanalyzer "$analyzer" --license LICENSE --report build/security/release-unsigned.json
+          python3 scripts/audit_apk.py --variant release --apk android/app/build/outputs/apk/release/app-release-unsigned.apk --apkanalyzer "$analyzer" --license LICENSE --report build/security/release-unsigned.json
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/develop' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')
         with:
           name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4
@@ -216,7 +236,7 @@ jobs:
       - name: Audit preview APK
         run: |
           analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
-          python3 scripts/audit_apk.py --variant debug --apk app/build/outputs/apk/debug/app-debug.apk --apkanalyzer "$analyzer" --license LICENSE --report build/security/debug.json
+          python3 scripts/audit_apk.py --variant debug --apk android/app/build/outputs/apk/debug/app-debug.apk --apkanalyzer "$analyzer" --license LICENSE --report build/security/debug.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -224,17 +244,17 @@ jobs:
           path: build/security/debug.json
           if-no-files-found: warn
       - name: Verify debug APK signature
-        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk'
+        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs android/app/build/outputs/apk/debug/app-debug.apk'
       - uses: actions/upload-artifact@v4
         with:
           name: ImageOverlay-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - name: Collect driver APKs
         run: |
           mkdir driver
-          cp ui-driver/build/outputs/apk/debug/ui-driver-debug.apk driver/
-          cp ui-driver/build/outputs/apk/androidTest/debug/ui-driver-debug-androidTest.apk driver/
+          cp android/ui-driver/build/outputs/apk/debug/ui-driver-debug.apk driver/
+          cp android/ui-driver/build/outputs/apk/androidTest/debug/ui-driver-debug-androidTest.apk driver/
       - uses: actions/upload-artifact@v4
         with:
           name: ui-driver
@@ -365,7 +385,7 @@ jobs:
           fi
   # Stable required check; only the trusted change policy may justify skipping.
   ui-test:
-    needs: [ci-plan, metadata, format, lint, build, ui-driver, adb-regression, app-sast, dependency-audit]
+    needs: [ci-plan, metadata, format, lint, build, ui-driver, adb-regression, app-sast, dependency-audit, web-check]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -379,6 +399,8 @@ jobs:
           SAST_REQUIRED: ${{ needs.ci-plan.outputs.sast }}
           NPM_REQUIRED: ${{ needs.ci-plan.outputs.npm }}
           MAVEN_REQUIRED: ${{ needs.ci-plan.outputs.maven }}
+          WEB_REQUIRED: ${{ needs.ci-plan.outputs.web }}
+          WEB_RESULT: ${{ needs.web-check.result }}
           FORMAT_RESULT: ${{ needs.format.result }}
           LINT_RESULT: ${{ needs.lint.result }}
           BUILD_RESULT: ${{ needs.build.result }}
@@ -399,6 +421,7 @@ jobs:
               *) return 1 ;;
             esac
           }
+          check "$WEB_REQUIRED" "$WEB_RESULT"
           check "$BUILD_REQUIRED" "$FORMAT_RESULT"
           check "$BUILD_REQUIRED" "$LINT_RESULT"
           check "$BUILD_REQUIRED" "$BUILD_RESULT"
@@ -429,3 +452,4 @@ jobs:
       - uses: leanprover/lean-action@v1
         with:
           lake-package-directory: formal
+

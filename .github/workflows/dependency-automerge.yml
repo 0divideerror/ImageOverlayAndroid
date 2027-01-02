@@ -59,7 +59,7 @@ jobs:
               print("Grouped, non-semver or unusual update: manual review.")
               raise SystemExit(0)
           files = api(f"repos/{repo}/pulls/{pr['number']}/files?per_page=100")
-          allowed = {"e2e/package.json", "e2e/package-lock.json", "build.gradle.kts", "app/build.gradle.kts", "requirements.txt"}
+          allowed = {"e2e/package.json", "e2e/package-lock.json", "build.gradle.kts", "android/app/build.gradle.kts", "requirements.txt"}
           if not files or any(f["filename"] not in allowed or f["status"] != "modified" for f in files):
               print("Workflow or unexpected file changes: manual review.")
               raise SystemExit(0)

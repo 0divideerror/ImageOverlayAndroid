@@ -7,6 +7,7 @@ import re
 import shutil
 
 from publish_preview_pages import digest, version_code
+from generate_release_notes import app_version, load_notes
 
 
 def stable_name(info):
@@ -100,6 +101,36 @@ def mirror(artifact, site):
     return True
 
 
+def archive_history(artifact, site, trusted):
+    """Record the verified stable version's reviewed bilingual changes for future history."""
+    info = json.loads((artifact / "stable/latest.json").read_text(encoding="utf-8"))
+    stable_name(info)
+    version = info["versionName"]
+    planned, revision = app_version(trusted / "android/app/build.gradle.kts")
+    if version != planned:
+        raise ValueError("Release history does not match the reviewed version")
+    changes = load_notes(trusted / f"release-notes/{version}.json", version, revision)
+    for lang in ("ja", "en"):
+        expected = "\n".join("- " + item[lang].strip() for item in changes)
+        if expected != info["releaseNotes"][lang]:
+            raise ValueError("Release history differs from the signed distribution notes")
+    path = site / "release-history.json"
+    history = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(history, list):
+        raise ValueError("Expected release history list")
+    versions = [entry["versionName"] for entry in history]
+    if len(set(versions)) != len(versions):
+        raise ValueError("Duplicate release history version")
+    record = {"versionName": version, "changes": changes}
+    if version in versions:
+        if history[versions.index(version)] != record:
+            raise ValueError("Existing release history differs")
+        return False
+    history.append(record)
+    path.write_text(json.dumps(history, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return True
+
+
 def main():
     """Prepare a verified checkout for one non-force Git push."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -107,6 +138,7 @@ def main():
     parser.add_argument("--site", type=Path, required=True)
     args = parser.parse_args()
     mirror(args.artifact, args.site)
+    archive_history(args.artifact, args.site, Path(__file__).resolve().parents[1])
 
 
 if __name__ == "__main__":

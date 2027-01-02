@@ -116,5 +116,5 @@ class ChannelTests(unittest.TestCase):
         self.assertNotIn("run: gradle", signing)
         self.assertIn("ref: ${{ github.sha }}", signing)
         self.assertIn("github.ref == 'refs/heads/main'", signing)
-        self.assertNotIn("OVERLAY_KEYSTORE", (ROOT / "app/build.gradle.kts").read_text())
+        self.assertNotIn("OVERLAY_KEYSTORE", (ROOT / "android/app/build.gradle.kts").read_text())
 

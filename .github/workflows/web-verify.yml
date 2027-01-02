@@ -1,0 +1,45 @@
+name: Web verification
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install locked development tools (no lifecycle scripts)
+        working-directory: web
+        run: npm ci --ignore-scripts
+      - name: Audit all locked dependencies
+        working-directory: web
+        run: npm run audit
+      - name: Unit tests and production build
+        working-directory: web
+        run: |
+          npm run format:check
+          npm test
+          npm run build
+      - name: Install test browser
+        working-directory: web
+        run: npm exec -- playwright install --with-deps chromium
+      - name: Browser interaction checks
+        working-directory: web
+        run: |
+          python3 -m http.server 8123 --bind 127.0.0.1 --directory dist > "$RUNNER_TEMP/web.log" 2>&1 &
+          trap 'kill $!' EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8123/ >/dev/null && break; sleep 1; done
+          npm run test:browser
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imageoverlay-web
+          path: web/dist/
+          if-no-files-found: error

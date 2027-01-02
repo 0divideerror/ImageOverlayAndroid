@@ -1,0 +1,26 @@
+{
+  "name": "imageoverlay-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/geometry.test.mjs",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test:browser": "node tests/browser.mjs",
+    "audit": "npm audit --audit-level=low --package-lock-only",
+    "format": "prettier --write src tests index.html style.css vite.config.mjs tsconfig.json package.json",
+    "format:check": "prettier --check src tests index.html style.css vite.config.mjs tsconfig.json package.json"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1",
+    "prettier": "3.10.3",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
+  }
+}

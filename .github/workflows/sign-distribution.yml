@@ -187,7 +187,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git add -- latest.json index.html en/index.html release.html en/release.html 'ImageOverlay-*.apk'
+          git add -- latest.json index.html en/index.html release.html en/release.html release-history.json 'ImageOverlay-*.apk'
           if git diff --cached --quiet; then
             echo "Stable already published"
             exit 0

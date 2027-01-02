@@ -10,7 +10,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from audit_apk import NS, PACKAGE, manifest_findings, archive_findings
 
 ROOT=Path(__file__).resolve().parents[2]
-SOURCE=ROOT/"app/src/main/AndroidManifest.xml"
+SOURCE=ROOT/"android/app/src/main/AndroidManifest.xml"
 
 class ManifestPolicyTest(unittest.TestCase):
     """Each test mutates a fresh copy of the approved app manifest."""

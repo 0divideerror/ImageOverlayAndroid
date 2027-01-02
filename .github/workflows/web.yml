@@ -1,0 +1,54 @@
+name: Web CI
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', '.github/workflows/web.yml', '.github/workflows/web-verify.yml', 'docs/specification.md', 'docs/web.md', '.github/dependabot.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '49 20 * * *'
+permissions:
+  contents: read
+jobs:
+  test:
+    uses: ./.github/workflows/web-verify.yml
+  publish:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: imageoverlay-distribution-pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: imageoverlay-web
+          path: verified-web
+      - uses: actions/checkout@v4
+        with:
+          repository: 0divideerror/imageoverlay-site
+          ref: main
+          token: ${{ secrets.PAGES_PUBLISH_TOKEN }}
+          path: site
+      - name: Check current source head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$GITHUB_SHA"
+      - name: Publish only the Web application
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f verified-web/index.html
+          test -d verified-web/assets
+          # The web/ subtree is owned exclusively by this publication job.
+          # Remove only the previous Web build, never Android downloads or metadata.
+          cd site
+          git rm -r --ignore-unmatch -- web/
+          mkdir -p web
+          cp -R ../verified-web/. web/
+          git add -A -- web/
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Publish verified ImageOverlay Web'
+          git push origin HEAD:main

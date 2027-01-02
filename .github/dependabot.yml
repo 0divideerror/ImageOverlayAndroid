@@ -10,6 +10,11 @@ updates:
     directory: /e2e
     schedule:
       interval: daily
+  - package-ecosystem: npm
+    target-branch: develop
+    directory: /web
+    schedule:
+      interval: daily
   - package-ecosystem: pip
     target-branch: develop
     directory: /
