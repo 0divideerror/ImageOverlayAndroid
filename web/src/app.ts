@@ -53,6 +53,7 @@ const elements = {
   next: element("next", HTMLButtonElement),
   reset: element("reset", HTMLButtonElement),
   language: element("language", HTMLButtonElement),
+  "android-link": element("android-link", HTMLAnchorElement),
   gallery: element("gallery", HTMLElement),
   empty: element("empty", HTMLElement),
   editor: element("editor", HTMLElement),
@@ -106,8 +107,17 @@ const en = {
   live: "Live (experimental)",
   start: "Display",
   stop: "Stop",
-  limitations:
-    "Use Safari on iPhone. Move and resize using system PiP controls. For multi-page video, use the PiP 10-second skip buttons to change pages. If unavailable, change pages here and display again.",
+  platform: "Safari recommended on iPhone",
+  platformHint:
+    "The web edition uses system Picture in Picture (PiP). Controls such as page navigation differ on Android; we recommend the native app instead.",
+  androidLink: "Android app & download",
+  usageTitle: "Display and page navigation",
+  startHint:
+    "Tap Display to prepare the video and start PiP. If your browser requires another tap, tap Display again.",
+  pageNavigation:
+    "In video mode, each 10-second skip in PiP changes one page when the controls are available. If they are missing, select a page here and display it again.",
+  pipLimits:
+    "Controls, movement and resizing depend on your OS and browser. Pages with different aspect ratios may have black margins.",
   privacy: "Images are processed on your device and cleared when you reload.",
 };
 const ja: Record<string, string> = Object.fromEntries(
@@ -156,6 +166,10 @@ const messages = {
 function localize() {
   document.documentElement.lang = lang;
   $("language").textContent = lang === "ja" ? "English" : "日本語";
+  $("android-link").href =
+    lang === "ja"
+      ? "https://0divideerror.github.io/imageoverlay-site/"
+      : "https://0divideerror.github.io/imageoverlay-site/en/";
   for (const e of document.querySelectorAll<HTMLElement>("[data-t]")) {
     const key = e.dataset.t ?? "";
     if (Object.hasOwn(en, key))
