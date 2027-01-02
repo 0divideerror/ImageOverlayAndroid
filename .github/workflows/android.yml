@@ -30,6 +30,7 @@ jobs:
       sast: ${{ steps.plan.outputs.sast }}
       npm: ${{ steps.plan.outputs.npm }}
       maven: ${{ steps.plan.outputs.maven }}
+      web: ${{ steps.web-plan.outputs.required }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,6 +42,25 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: python3 scripts/ci_changes.py --event "$EVENT" --base "$BASE" --output "$GITHUB_OUTPUT"
+      - name: Select Web verification against the effective change
+        id: web-plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          # PRs touching only Android skip Web; dispatch/push and ambiguous comparisons verify it.
+          required=true
+          if [[ "$EVENT" == pull_request && -n "$BASE" ]] &&
+             git merge-base --is-ancestor "$BASE" HEAD &&
+             git diff --quiet "$BASE" HEAD -- web/ .github/workflows/web.yml .github/workflows/web-verify.yml .github/workflows/android.yml .github/dependabot.yml docs/specification.md docs/web.md; then
+            required=false
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+  web-check:
+    needs: ci-plan
+    if: needs.ci-plan.outputs.web == 'true'
+    uses: ./.github/workflows/web-verify.yml
   metadata:
     runs-on: ubuntu-latest
     steps:
@@ -365,7 +385,7 @@ jobs:
           fi
   # Stable required check; only the trusted change policy may justify skipping.
   ui-test:
-    needs: [ci-plan, metadata, format, lint, build, ui-driver, adb-regression, app-sast, dependency-audit]
+    needs: [ci-plan, metadata, format, lint, build, ui-driver, adb-regression, app-sast, dependency-audit, web-check]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -379,6 +399,8 @@ jobs:
           SAST_REQUIRED: ${{ needs.ci-plan.outputs.sast }}
           NPM_REQUIRED: ${{ needs.ci-plan.outputs.npm }}
           MAVEN_REQUIRED: ${{ needs.ci-plan.outputs.maven }}
+          WEB_REQUIRED: ${{ needs.ci-plan.outputs.web }}
+          WEB_RESULT: ${{ needs.web-check.result }}
           FORMAT_RESULT: ${{ needs.format.result }}
           LINT_RESULT: ${{ needs.lint.result }}
           BUILD_RESULT: ${{ needs.build.result }}
@@ -399,6 +421,7 @@ jobs:
               *) return 1 ;;
             esac
           }
+          check "$WEB_REQUIRED" "$WEB_RESULT"
           check "$BUILD_REQUIRED" "$FORMAT_RESULT"
           check "$BUILD_REQUIRED" "$LINT_RESULT"
           check "$BUILD_REQUIRED" "$BUILD_RESULT"
@@ -429,3 +452,4 @@ jobs:
       - uses: leanprover/lean-action@v1
         with:
           lake-package-directory: formal
+

@@ -17,12 +17,34 @@
 
 ## 実装とテスト
 
-- `geometry.mjs`: Android PageLayoutと同じ整数端点・重複行規則。
-- `app.mjs`: ファイル選択、画面の一時状態、Canvas描画、MediaRecorder または captureStream、PiPのライフサイクル。
+- `web/src/geometry.ts`: Android PageLayoutと同じ整数端点・重複行規則。
+- `web/src/app.ts`: ファイル選択、画面の一時状態、Canvas描画、MediaRecorder または captureStream、PiPのライフサイクル。
 - 画像の永続化・アップロードは行わない。Object URLを画像ごとに所有し、個別除外・終了時に解放する。
 - ブラウザ内の動画生成は約4秒。表示準備完了後の別クリックでPiP開始する。Liveは実験的。対応しないブラウザはエラーを表示する。
-- `node --test web/tests/*.test.mjs` で共通ジオメトリの回帰を検証する。Web CIでは静的ファイルをHTTPで配信し、Playwrightで合成画像の選択、編集、分割・ページ送り、並べ替え、削除、表示準備・停止を確認する。
+- `npm test` で共通ジオメトリの回帰を検証する。検証ワークフローでは本番と同じVite出力をHTTPで配信し、Playwrightで合成画像の選択、編集、分割・ページ送り、並べ替え、削除、表示準備・停止、外部ネットワーク要求がないことを確認する。
 - PiPの実機動作は [experiment/ios-pip](https://github.com/0divideerror/ImageOverlayAndroid/tree/experiment/ios-pip/experiments/ios-pip/web) の基本方式を検証済み。本アプリのSafari操作・選択画像・長時間利用は別途実機確認が必要。
+
+## 技術構成と依存関係管理
+
+- Node.js 24、Vanilla TypeScript（strict）、Vite。React等のUIフレームワークと実行時npm依存は持たない。Canvas、MediaRecorder、PiPなどブラウザ標準機能を使用する。
+- 開発依存はTypeScript、Vite、Prettier、Playwrightのみ。バージョンを固定し、`web/package-lock.json` をコミットする。`.npmrc` でバージョン固定、インストール時のライフサイクルスクリプト無効化、Node.jsのバージョン制約を設定する。
+- `npm ci` でロック済み依存を再現。CIは開発依存も含め `npm audit --audit-level=low --package-lock-only` を実行し、検出や監査失敗時は検証を失敗させる。main上でも日次監査する。
+- Dependabotは `/web` のnpm依存を日次で確認し、develop向けに更新PRを作る。既存のAndroid向け自動マージ許可リストへWeb依存を追加しない。Webの更新は監査・型検査・ビルド・ブラウザテスト成功後にレビューする。
+- 配布はViteの `dist/` のみ。相対URLと厳格なCSPにより、Pagesのサブディレクトリで動作する。画像のアップロード機能、外部CDN、外部通信を追加しない。監査の成功は既知の依存関係の脆弱性検出結果であり、安全性全体を保証するものではない。
+
+### ローカル開発
+
+```sh
+cd web
+npm ci
+npm run format:check
+npm test
+npm run audit
+npm run build
+npm run preview
+```
+
+本番相当の検証には `build` と `preview` を使用する。開発サーバーもループバックのみにバインドする。ブラウザテストは `npm exec -- playwright install chromium` の後、別ターミナルで `python3 -m http.server 8123 --bind 127.0.0.1 --directory dist` を起動し `npm run test:browser` を実行する。
 
 ## リポジトリと配布
 
@@ -30,5 +52,6 @@
 - `web/` はWebアプリ。ルート `docs/` とLICENSEは両版で共通。
 - Android CIの既存必須チェック、署名、配布条件は変更しない。初回のディレクトリ移設は全検証対象。
 - **移設PRのマージ前に、main上の信頼済み署名ポリシーが新旧の候補ビルドファイルパスを扱えることを確認する。** mainの旧ポリシーでは移設後のdevelopプレビューの署名が失敗するため、信頼済みポリシーの先行反映が必要。署名を省略して公開しない。
-- Web CIはPRとdevelop/mainのWeb変更を検証。mainで検証成功した場合のみ公式サイトリポジトリの `web/` 下の4ファイルを更新する。Androidの署名済みAPK・メタデータは触らない。既存Pages公開と同じconcurrency groupを使う。
+- 共通のWeb検証ワークフローを既存Android CIからも呼び出す。Webや共通仕様に関係するPRでは `ui-test` の必須ゲートにWeb検証を含め、AndroidだけのPRではWeb検証を省略する。developへのpushと手動ディスパッチではWebも検証する。既存のAndroidの必須判定は緩和しない。
+- Web CIはmainへのWeb関連変更、手動実行、日次監査で動作する。mainのpushまたは手動実行で検証成功し、最新mainであることを確認した場合のみ公式サイトリポジトリの専用 `web/` サブツリーを `dist/` で更新する。日次監査では公開しない。Androidの署名済みAPK・メタデータは触らない。既存Pages公開と同じconcurrency groupを使う。
 - Web CIは署名鍵を使用しない。Pages用トークンは公開ジョブだけで使用。初回公開の確認後に公式サイトのWeb導線を追加する。
