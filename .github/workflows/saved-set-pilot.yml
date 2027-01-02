@@ -31,8 +31,8 @@ jobs:
       - uses: ./.github/actions/android-emulator
       - name: Install both APKs once
         run: |
-          adb install -g app/build/outputs/apk/debug/app-debug.apk
-          adb install -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb install -g android/app/build/outputs/apk/debug/app-debug.apk
+          adb install -g android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - name: Compare real save, clear and restore actions
         run: python3 -u scripts/saved_set_pilot.py
       - name: Collect device logs and stop the emulator

@@ -51,7 +51,7 @@ def markdown(changes,locale):
 
 def generate(root,out,tag=None,apk=None):
     """Write reusable Markdown and optional verified-artifact metadata, never publishing by itself."""
-    version,code=app_version(root/"app/build.gradle.kts")
+    version,code=app_version(root/"android/app/build.gradle.kts")
     if tag is not None and tag!=f"v{version}":
         raise ValueError("Release tag does not match versionName")
     changes=load_notes(root/f"release-notes/{version}.json",version,code)

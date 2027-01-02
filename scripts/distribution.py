@@ -112,7 +112,7 @@ def verify():
         raise ValueError("Stale signing policy")
     # Read only a single data file from the candidate. Never import its code.
     import base64
-    data = api("contents/app/build.gradle.kts?ref=" + sha)
+    data = api("contents/android/app/build.gradle.kts?ref=" + sha)
     build = Path("candidate.gradle.kts")
     build.write_bytes(base64.b64decode(data["content"]))
     planned, revision = app_version(build)

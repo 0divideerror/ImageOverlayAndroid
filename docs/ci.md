@@ -74,9 +74,9 @@ Run 53050679102では従来回帰が約435秒、追加回帰が about で失敗�
 export ANDROID_SERIAL=emulator-5554
 export RUNNER_TEMP="$(mktemp -d)"
 gradle -PuiDriver :app:assembleDebug :ui-driver:assembleDebug :ui-driver:assembleDebugAndroidTest
-adb install -g app/build/outputs/apk/debug/app-debug.apk
-adb install ui-driver/build/outputs/apk/debug/ui-driver-debug.apk
-adb install ui-driver/build/outputs/apk/androidTest/debug/ui-driver-debug-androidTest.apk
+adb install -g android/app/build/outputs/apk/debug/app-debug.apk
+adb install android/ui-driver/build/outputs/apk/debug/ui-driver-debug.apk
+adb install android/ui-driver/build/outputs/apk/androidTest/debug/ui-driver-debug-androidTest.apk
 python scripts/adb_shards.py --shard editor
 ```
 

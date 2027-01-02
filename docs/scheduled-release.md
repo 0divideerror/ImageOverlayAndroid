@@ -7,7 +7,7 @@
 | preview | develop の現在のHEADで全検証成功 | prerelease、タグ preview-X.Y.Z-CODE、Drive ImageOverlay/preview、公式Pages preview.json |
 | stable | 昇格後のmain、準備済みで未公開の版、全検証成功 | latest release、タグ vX.Y.Z、Drive ImageOverlay/stable、公式Pages latest.json |
 
-1. 原則週1回、配布対象の変更があるときだけ、develop向けの準備PRで `app/build.gradle.kts` の版、日英の `release-notes/X.Y.Z.json`、`release-notes/next-release.json` を揃える。機能追加はminor、修正はpatchを基本とする。ファイル内のversionCodeは準備版の管理番号。配布時は両系列共通のAndroid CI実行番号×100＋試行番号（1〜99）をAPKと更新情報に使用する。
+1. 原則週1回、配布対象の変更があるときだけ、develop向けの準備PRで `android/app/build.gradle.kts` の版、日英の `release-notes/X.Y.Z.json`、`release-notes/next-release.json` を揃える。機能追加はminor、修正はpatchを基本とする。ファイル内のversionCodeは準備版の管理番号。配布時は両系列共通のAndroid CI実行番号×100＋試行番号（1〜99）をAPKと更新情報に使用する。
 2. 日曜21時17分（日本時間）の定期処理または手動実行で、マーカーと配布対象の変更があり、develop先端に検証済みpreviewがある場合に昇格PRを作る。GitHub ActionsによるPR作成が許可されている必要がある。既存PRを重複作成しない。最新headのAndroid CI・Leanを確認し、履歴を保つmerge commitで昇格する。
 3. mainへの昇格時に正式版の候補を確認し、毎日21時17分にも再確認する。準備済みのmainで署名用Android CIを起動し、同一SHAの実行が全検証成功するまで待機した後、署名ワークフローを明示的に起動する。GITHUB_TOKENから起動したCIの後続イベントには依存しない。タグ作成だけでは公開されない。失敗時は原因を直して再検証する。タグは移動しない。
 4. 署名処理はmainのコードだけを使用する。検証済みrunと試行番号に限定して未署名APKを取得し、アプリID、版、監査結果を検証する。署名済みAPKを再監査後、GitHub Releaseへ登録する。配布ジョブは直列化し、既に配布した番号以下の後着ビルドを拒否する。既存鍵をローテーションしない。

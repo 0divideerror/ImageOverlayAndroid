@@ -106,7 +106,7 @@ def archive_history(artifact, site, trusted):
     info = json.loads((artifact / "stable/latest.json").read_text(encoding="utf-8"))
     stable_name(info)
     version = info["versionName"]
-    planned, revision = app_version(trusted / "app/build.gradle.kts")
+    planned, revision = app_version(trusted / "android/app/build.gradle.kts")
     if version != planned:
         raise ValueError("Release history does not match the reviewed version")
     changes = load_notes(trusted / f"release-notes/{version}.json", version, revision)

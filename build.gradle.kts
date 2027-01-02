@@ -41,7 +41,7 @@ dependencies {
     ktlint("ch.qos.logback:logback-core:1.6.10")
 }
 
-val kotlinPatterns = listOf("app/src/**/*.kt", "ui-driver/src/**/*.kt", "*.gradle.kts", "app/*.gradle.kts", "ui-driver/*.gradle.kts")
+val kotlinPatterns = listOf("android/app/src/**/*.kt", "android/ui-driver/src/**/*.kt", "*.gradle.kts", "android/app/*.gradle.kts", "android/ui-driver/*.gradle.kts")
 
 listOf("ktlintCheck", "ktlintFormat").forEach { taskName ->
     tasks.register<JavaExec>(taskName) {
