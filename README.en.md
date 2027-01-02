@@ -8,12 +8,14 @@ A simple native Android image overlay app. Keep walkthroughs, instructions, chec
 
 ![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.5.2-335E55)
 ![License](https://img.shields.io/badge/license-non--commercial-blue)
 
-## Web edition (in development)
+## Download and web edition
 
-A browser edition uses Safari Picture in Picture to show reference images. The initial editor supports multiple images, cropping and pagination. See [Web edition requirements](docs/web.md) for development status and platform limits.
+- **[Android app and official download page](https://0divideerror.github.io/imageoverlay-site/en/)** — Download the signed APK.
+- **[Open the web edition (Safari on iPhone recommended)](https://0divideerror.github.io/imageoverlay-site/web/)** — No installation required. Supports multiple images, cropping and pagination.
+
+The web edition uses system Picture in Picture. In video mode, each 10-second skip changes one page where those controls are available. Controls depend on the OS and browser; we recommend the native Android app on Android devices. See [Web edition requirements](docs/web.md) for details.
 
 ## Demo
 
@@ -51,7 +53,7 @@ Network access is used only to check for updates on the official website; the ap
 
 Requires Android 9 (API 28) or newer.
 
-Public distribution of signed APKs is being prepared; it is not yet available to the general public. The app is not distributed through Google Play.
+Signed APKs are available on the [official download page](https://0divideerror.github.io/imageoverlay-site/en/). The app is not distributed through Google Play.
 
 1. Obtain the APK and install it on your Android device.
 2. Open ImageOverlay and tap the empty preview to select an image.
