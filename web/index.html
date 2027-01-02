@@ -28,7 +28,7 @@
 </section>
 <section class="card">
   <h2 data-t="overlay">表示プレビュー</h2>
-  <div class="output"><canvas id="output"></canvas><video id="video" playsinline muted loop hidden></video></div>
+  <div class="output"><canvas id="output"></canvas><video id="video" playsinline muted loop preload="auto" hidden></video></div>
   <div class="row nav"><button id="prev" aria-label="Previous page">‹</button><output id="page">0 / 0</output><button id="next" aria-label="Next page">›</button></div>
   <label class="row"><span data-t="method">表示方式</span><select id="mode"><option value="record" data-t="record">動画（推奨）</option><option value="live" data-t="live">Live（試験的）</option></select></label>
   <div class="row"><button id="prepare" data-t="prepare">表示を準備</button><button id="start" class="primary" data-t="start">PiPで表示</button><button id="stop" data-t="stop">終了</button></div>
