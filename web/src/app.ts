@@ -80,7 +80,7 @@ let images: ImageItem[] = [],
   preparing = false;
 let stream: MediaStream | null = null,
   record: MediaRecorder | null = null,
-  movieURL: string | null = null,
+  movieURLs: string[] = [],
   timer: number | null = null,
   ready = false,
   inPiP = false,
@@ -158,8 +158,8 @@ function controls() {
   $("start").disabled = !ready || preparing || loading || inPiP;
   $("stop").disabled = !ready && !preparing && !inPiP;
   $("files").disabled = loading || images.length >= MAX_IMAGES;
-  $("prev").disabled = page === 0;
-  $("next").disabled = page >= flatten(images).length - 1;
+  $("prev").disabled = preparing || page === 0;
+  $("next").disabled = preparing || page >= flatten(images).length - 1;
 }
 /** Stop playback, release all tracks/URLs, and invalidate outstanding completion callbacks. */
 function stopPlayback(message: StatusKey = "") {
@@ -187,8 +187,13 @@ function stopPlayback(message: StatusKey = "") {
   video.load();
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
-  if (movieURL) URL.revokeObjectURL(movieURL);
-  movieURL = null;
+  movieURLs.forEach((url) => URL.revokeObjectURL(url));
+  movieURLs = [];
+  for (const action of ["previoustrack", "nexttrack"] as const) {
+    try {
+      navigator.mediaSession?.setActionHandler(action, null);
+    } catch {}
+  }
   video.hidden = true;
   output.hidden = false;
   status(message);
@@ -501,7 +506,13 @@ $("prepare").onclick = async () => {
     const draw = () => {
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, frame.width, frame.height);
-      ctx.drawImage(output, 0, 0, frame.width, frame.height);
+      const scale = Math.min(
+        frame.width / output.width,
+        frame.height / output.height,
+      );
+      const w = output.width * scale;
+      const h = output.height * scale;
+      ctx.drawImage(output, (frame.width - w) / 2, (frame.height - h) / 2, w, h);
     };
     draw();
     stream = frame.captureStream(10);
@@ -516,31 +527,60 @@ $("prepare").onclick = async () => {
         "video/webm",
       ].find((m) => globalThis.MediaRecorder?.isTypeSupported(m));
       if (!mime) throw Error("unsupported");
-      const rec = new MediaRecorder(stream, {
-        mimeType: mime,
-        videoBitsPerSecond: 1500000,
-      });
-      record = rec;
-      const chunks: Blob[] = [];
-      rec.ondataavailable = (e) => {
-        if (e.data.size) chunks.push(e.data);
-      };
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        rec.onerror = () => reject(Error("recording failed"));
-        rec.onstop = () => resolve(new Blob(chunks, { type: rec.mimeType }));
-        rec.start();
-        setTimeout(() => {
-          if (rec.state === "recording") rec.stop();
-        }, 4000);
-      });
-      if (id !== generation) return;
+      const selectedPage = page;
+      const total = flatten(images).length;
+      for (let i = 0; i < total; i++) {
+        page = i;
+        renderOutput();
+        draw();
+        const rec = new MediaRecorder(stream, {
+          mimeType: mime,
+          videoBitsPerSecond: 1500000,
+        });
+        record = rec;
+        const chunks: Blob[] = [];
+        rec.ondataavailable = (e) => {
+          if (e.data.size) chunks.push(e.data);
+        };
+        const blob = await new Promise<Blob>((resolve, reject) => {
+          rec.onerror = () => reject(Error("recording failed"));
+          rec.onstop = () => resolve(new Blob(chunks, { type: rec.mimeType }));
+          rec.start();
+          setTimeout(() => {
+            if (rec.state === "recording") rec.stop();
+          }, 4000);
+        });
+        if (id !== generation) return;
+        if (!blob.size) throw Error("empty recording");
+        movieURLs.push(URL.createObjectURL(blob));
+      }
+      page = selectedPage;
+      renderOutput();
       if (timer !== null) clearInterval(timer);
+      timer = null;
       stream?.getTracks().forEach((t) => t.stop());
       stream = null;
       record = null;
-      if (!blob.size) throw Error("empty recording");
-      movieURL = URL.createObjectURL(blob);
-      video.src = movieURL;
+      video.src = movieURLs[page];
+      for (const [action, delta] of [
+        ["previoustrack", -1],
+        ["nexttrack", 1],
+      ] as const) {
+        try {
+          navigator.mediaSession?.setActionHandler(action, () => {
+            if (!ready || id !== generation) return;
+            const target = page + delta;
+            if (target < 0 || target >= movieURLs.length) return;
+            page = target;
+            renderOutput();
+            controls();
+            video.src = movieURLs[page];
+            video.play().catch(() => {
+              if (id === generation) status("failed");
+            });
+          });
+        } catch {}
+      }
       await new Promise<void>((resolve, reject) => {
         if (video.readyState >= 2) {
           resolve();
