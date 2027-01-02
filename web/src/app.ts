@@ -54,6 +54,7 @@ const elements = {
   reset: element("reset", HTMLButtonElement),
   language: element("language", HTMLButtonElement),
   "android-link": element("android-link", HTMLAnchorElement),
+  "platform-note": element("platform-note", HTMLDetailsElement),
   gallery: element("gallery", HTMLElement),
   empty: element("empty", HTMLElement),
   editor: element("editor", HTMLElement),
@@ -107,9 +108,9 @@ const en = {
   live: "Live (experimental)",
   start: "Display",
   stop: "Stop",
-  platform: "Safari recommended on iPhone",
+  platform: "Browser support & Android app",
   platformHint:
-    "The web edition uses system Picture in Picture (PiP). Controls such as page navigation differ on Android; we recommend the native app instead.",
+    "We recommend Safari on iPhone. The web edition uses system Picture in Picture (PiP). Controls such as page navigation differ on Android; we recommend the native app instead.",
   androidLink: "Android app & download",
   usageTitle: "Display and page navigation",
   startHint:
@@ -773,4 +774,6 @@ window.addEventListener("pagehide", () => {
   images.forEach((x) => URL.revokeObjectURL(x.url));
   images = [];
 });
+// The Android app recommendation is expanded only on initial Android visits.
+$("platform-note").open = /Android/i.test(navigator.userAgent);
 localize();
