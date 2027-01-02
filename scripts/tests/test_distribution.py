@@ -8,7 +8,28 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from distribution import FULL, allocation, check_version, guard_history, required_jobs, safe_update, validate, validate_retry, audit_args
+from distribution import candidate_build_path, FULL, allocation, check_version, guard_history, required_jobs, safe_update, validate, validate_retry, audit_args
+
+
+class CandidateLayoutTests(unittest.TestCase):
+    def test_exactly_one_regular_build_file_is_supported_in_either_layout(self):
+        for path in ("app/build.gradle.kts", "android/app/build.gradle.kts"):
+            with patch("distribution.api", side_effect=[
+                {"tree": {"sha": "tree"}},
+                {"truncated": False, "tree": [{"path": path, "type": "blob", "mode": "100644"}]},
+            ]) as api_read:
+                self.assertEqual(candidate_build_path(api_read, "commit"), path)
+
+    def test_missing_duplicate_symlink_and_incomplete_trees_fail_closed(self):
+        old = {"path": "app/build.gradle.kts", "type": "blob", "mode": "100644"}
+        new = old | {"path": "android/app/build.gradle.kts"}
+        for entries, truncated in [([], False), ([old, new], False),
+                                   ([new | {"mode": "120000"}], False), ([new], True)]:
+            with patch("distribution.api", side_effect=[
+                {"tree": {"sha": "tree"}}, {"tree": entries, "truncated": truncated},
+            ]) as api_read:
+                with self.assertRaises(ValueError):
+                    candidate_build_path(api_read, "commit")
 
 
 class ChannelTests(unittest.TestCase):

@@ -93,6 +93,19 @@ def validate_retry(branch, retry, expected_branch="develop"):
         raise ValueError("Explicit signing source channel mismatch")
 
 
+def candidate_build_path(api_read, sha):
+    """Accept exactly one regular build file from a complete candidate tree."""
+    tree_sha = api_read("git/commits/" + sha)["tree"]["sha"]
+    tree = api_read("git/trees/" + tree_sha + "?recursive=1")
+    if tree.get("truncated") is not False:
+        raise ValueError("Incomplete candidate tree")
+    candidates = [entry for entry in tree["tree"] if entry["path"] in (
+        "app/build.gradle.kts", "android/app/build.gradle.kts")]
+    if len(candidates) != 1 or candidates[0]["type"] != "blob" or candidates[0]["mode"] != "100644":
+        raise ValueError("Missing, ambiguous or non-regular candidate build file")
+    return candidates[0]["path"]
+
+
 def verify():
     """Bind the exact run attempt, branch, package, reviewed version and APK."""
     run_id = int(os.environ["SOURCE_RUN"])
@@ -112,7 +125,7 @@ def verify():
         raise ValueError("Stale signing policy")
     # Read only a single data file from the candidate. Never import its code.
     import base64
-    data = api("contents/app/build.gradle.kts?ref=" + sha)
+    data = api("contents/" + candidate_build_path(api, sha) + "?ref=" + sha)
     build = Path("candidate.gradle.kts")
     build.write_bytes(base64.b64decode(data["content"]))
     planned, revision = app_version(build)
