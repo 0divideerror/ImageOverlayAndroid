@@ -8,6 +8,7 @@ Android用のシンプルな画像オーバーレイアプリです。攻略メ�
 
 ![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)
+[![Android stable](https://img.shields.io/github/v/release/0divideerror/ImageOverlayAndroid?display_name=tag&label=Android%20stable&color=335E55)](https://0divideerror.github.io/imageoverlay-site/)
 ![License](https://img.shields.io/badge/license-non--commercial-blue)
 
 ## ダウンロード・Web版
