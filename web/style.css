@@ -233,3 +233,38 @@ footer {
 footer a {
   color: inherit;
 }
+
+.platform-note {
+  padding: 12px 16px;
+}
+.platform-note h2 {
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+.platform-note p,
+.usage {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.platform-note p {
+  margin: 0 0 6px;
+}
+.platform-note a {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
+.usage h3 {
+  color: var(--text);
+  font-size: 14px;
+  margin: 0 0 6px;
+}
+.usage ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+.usage li + li {
+  margin-top: 4px;
+}
