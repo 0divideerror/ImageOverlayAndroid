@@ -9,6 +9,7 @@ import {
   outputSize,
 } from "./geometry.ts";
 import type { Rectangle } from "./geometry.ts";
+import { encodePages, pageTime, timePage } from "./page-video.ts";
 type SafariVideo = HTMLVideoElement & {
   webkitPresentationMode?: "inline" | "picture-in-picture" | "fullscreen";
   webkitSupportsPresentationMode?: (mode: "picture-in-picture") => boolean;
@@ -46,7 +47,6 @@ const elements = {
   count: element("count", HTMLInputElement),
   overlap: element("overlap", HTMLInputElement),
   mode: element("mode", HTMLSelectElement),
-  prepare: element("prepare", HTMLButtonElement),
   start: element("start", HTMLButtonElement),
   stop: element("stop", HTMLButtonElement),
   prev: element("prev", HTMLButtonElement),
@@ -83,6 +83,10 @@ let stream: MediaStream | null = null,
   movieURL: string | null = null,
   timer: number | null = null,
   ready = false,
+  pagedMovie = false,
+  opening = false,
+  openingTimeout: number | null = null,
+  openingAttempt = 0,
   inPiP = false,
   drag: Drag | null = null;
 let lang = navigator.language.startsWith("ja") ? "ja" : "en";
@@ -100,11 +104,10 @@ const en = {
   method: "Method",
   record: "Video (recommended)",
   live: "Live (experimental)",
-  prepare: "Prepare",
-  start: "Open PiP",
+  start: "Display",
   stop: "Stop",
   limitations:
-    "Use Safari on iPhone. Move and resize using system PiP controls. Prepare again after changing pages.",
+    "Use Safari on iPhone. Move and resize using system PiP controls. For multi-page video, use the PiP 10-second skip buttons to change pages. If unavailable, change pages here and display again.",
   privacy: "Images are processed on your device and cleared when you reload.",
 };
 const ja: Record<string, string> = Object.fromEntries(
@@ -121,7 +124,15 @@ const messages = {
   ],
   limit: ["最大16枚、各64MiBまでです。", "Limit: 16 images, 64 MiB each."],
   preparing: ["表示用動画を準備中…", "Preparing video…"],
-  ready: ["準備完了。PiPで表示を押してください。", "Ready. Tap Open PiP."],
+  opening: ["PiPを開始中…", "Opening PiP…"],
+  retry: [
+    "準備完了。ブラウザの制限により、もう一度「表示」を押してください。",
+    "Ready. Your browser requires another tap on Display.",
+  ],
+  ready: [
+    "準備完了。「表示」で再開できます。",
+    "Ready. Tap Display to reopen.",
+  ],
   unsupported: [
     "このブラウザでは選択した方式を利用できません。",
     "This browser does not support the selected method.",
@@ -129,12 +140,16 @@ const messages = {
   active: ["PiP表示中", "PiP active"],
   stopped: ["表示を終了しました。", "Stopped."],
   failed: [
-    "表示できませんでした。方式を変えて再試行してください。",
-    "Could not display. Try another method.",
+    "表示できませんでした。「表示」を再試行するか、方式を変えてください。",
+    "Could not display. Tap Display again or try another method.",
+  ],
+  pageUnsupported: [
+    "このブラウザではPiP内ページ送りを利用できません。ページを変更して再表示してください。",
+    "PiP page navigation is unavailable. Change pages here and display again.",
   ],
   changed: [
-    "表示するページが変わりました。再準備してください。",
-    "Page changed. Prepare again.",
+    "表示するページが変わりました。「表示」を押してください。",
+    "Page changed. Tap Display again.",
   ],
 };
 /** Localize labels without changing editing or playback state. */
@@ -146,25 +161,36 @@ function localize() {
     if (Object.hasOwn(en, key))
       e.textContent = lang === "ja" ? ja[key] : en[key as keyof typeof en];
   }
+  status(currentStatus);
   render();
 }
 type StatusKey = keyof typeof messages | "";
+let currentStatus: StatusKey = "";
 function status(key: StatusKey) {
+  currentStatus = key;
   $("status").textContent = key ? messages[key][lang === "ja" ? 0 : 1] : "";
 }
 /** Synchronize buttons with the current resource generation and actual PiP events. */
 function controls() {
-  $("prepare").disabled = !images.length || loading || preparing || inPiP;
-  $("start").disabled = !ready || preparing || loading || inPiP;
-  $("stop").disabled = !ready && !preparing && !inPiP;
+  $("start").disabled =
+    !images.length || loading || preparing || opening || inPiP;
+  $("stop").disabled = !ready && !preparing && !opening && !inPiP;
   $("files").disabled = loading || images.length >= MAX_IMAGES;
   $("prev").disabled = page === 0;
   $("next").disabled = page >= flatten(images).length - 1;
 }
+function finishOpening() {
+  opening = false;
+  if (openingTimeout !== null) clearTimeout(openingTimeout);
+  openingTimeout = null;
+}
 /** Stop playback, release all tracks/URLs, and invalidate outstanding completion callbacks. */
 function stopPlayback(message: StatusKey = "") {
   generation++;
+  finishOpening();
   ready = false;
+  pagedMovie = false;
+  video.loop = true;
   preparing = false;
   inPiP = false;
   if (timer !== null) clearInterval(timer);
@@ -366,7 +392,11 @@ function renderOutput() {
     output.height = 1;
     return;
   }
-  const p = pages[page],
+  drawPage(output, page);
+}
+/** Draw one cropped page, optionally contained in a fixed video canvas. */
+function drawPage(canvas: HTMLCanvasElement, index: number, fixed = false) {
+  const p = flatten(images)[index],
     im = images[p.image],
     img = im.img;
   const [l, t, r, b] = bounds(
@@ -377,17 +407,23 @@ function renderOutput() {
     img.naturalWidth,
     img.naturalHeight,
   );
-  [output.width, output.height] = outputSize(r - l, b - t);
-  context(output).drawImage(
+  if (!fixed) [canvas.width, canvas.height] = outputSize(r - l, b - t);
+  const ctx = context(canvas);
+  const scale = Math.min(canvas.width / (r - l), canvas.height / (b - t));
+  const w = fixed ? (r - l) * scale : canvas.width;
+  const h = fixed ? (b - t) * scale : canvas.height;
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(
     img,
     l,
     t,
     r - l,
     b - t,
-    0,
-    0,
-    output.width,
-    output.height,
+    (canvas.width - w) / 2,
+    (canvas.height - h) / 2,
+    w,
+    h,
   );
 }
 function render() {
@@ -417,18 +453,19 @@ $("overlap").oninput = () => {
   images[active].overlap = +$("overlap").value;
   edit();
 };
-$("prev").onclick = () => {
-  if (page > 0) {
-    page--;
-    edit();
-  }
-};
-$("next").onclick = () => {
-  if (page < flatten(images).length - 1) {
-    page++;
-    edit();
-  }
-};
+/** Page buttons share the prepared timeline instead of tearing down PiP. */
+function selectPage(target: number) {
+  if (target < 0 || target >= flatten(images).length || target === page) return;
+  page = target;
+  if (ready && pagedMovie) {
+    video.pause();
+    video.currentTime = pageTime(page);
+    renderOutput();
+    controls();
+  } else edit();
+}
+$("prev").onclick = () => selectPage(page - 1);
+$("next").onclick = () => selectPage(page + 1);
 $("mode").onchange = () => stopPlayback("changed");
 /** Resolve a pointer to the closest crop handle or divider, then use the initial crop for the entire gesture. */
 function point(e: PointerEvent) {
@@ -485,84 +522,134 @@ preview.onpointerup = preview.onpointercancel = () => {
   controls();
 };
 /** Record a bounded local stream or attach it directly. No image bytes leave the browser. */
-$("prepare").onclick = async () => {
+async function prepareAndOpen() {
   stopPlayback();
   const id = generation;
   preparing = true;
   controls();
   status("preparing");
   try {
-    if (!output.captureStream) throw Error("unsupported");
-    // Continuous duplicate frames keep a static reference available to media pipelines.
-    const frame = document.createElement("canvas");
-    frame.width = Math.max(2, Math.ceil(output.width / 2) * 2);
-    frame.height = Math.max(2, Math.ceil(output.height / 2) * 2);
-    const ctx = context(frame);
-    const draw = () => {
-      ctx.fillStyle = "#000";
-      ctx.fillRect(0, 0, frame.width, frame.height);
-      ctx.drawImage(output, 0, 0, frame.width, frame.height);
-    };
-    draw();
-    stream = frame.captureStream(10);
-    timer = window.setInterval(draw, 100);
-    if ($("mode").value === "live") {
-      video.srcObject = stream;
-    } else {
-      const mime = [
-        "video/mp4;codecs=avc1.42E01E",
-        "video/mp4",
-        "video/webm;codecs=vp8",
-        "video/webm",
-      ].find((m) => globalThis.MediaRecorder?.isTypeSupported(m));
-      if (!mime) throw Error("unsupported");
-      const rec = new MediaRecorder(stream, {
-        mimeType: mime,
-        videoBitsPerSecond: 1500000,
-      });
-      record = rec;
-      const chunks: Blob[] = [];
-      rec.ondataavailable = (e) => {
-        if (e.data.size) chunks.push(e.data);
+    const total = flatten(images).length;
+    if ($("mode").value === "record" && total > 1) {
+      const frame = document.createElement("canvas");
+      frame.width = Math.max(2, Math.ceil(output.width / 2) * 2);
+      frame.height = Math.max(2, Math.ceil(output.height / 2) * 2);
+      try {
+        const blob = await encodePages(
+          frame,
+          total,
+          (index) => drawPage(frame, index, true),
+          () => id === generation,
+        );
+        if (id !== generation) return;
+        movieURL = URL.createObjectURL(blob);
+        pagedMovie = true;
+        video.loop = false;
+        video.src = movieURL;
+        video.load();
+        // Safari's tested seek workflow starts decoding before the first seek.
+        video.play().catch(() => {});
+      } catch {
+        if (id !== generation) return;
+        // Preserve the existing single-page mode when AVC encoding fails.
+        status("pageUnsupported");
+      }
+    }
+    if (!pagedMovie) {
+      if (!output.captureStream) throw Error("unsupported");
+      // Continuous duplicate frames keep a static reference available to media pipelines.
+      const frame = document.createElement("canvas");
+      frame.width = Math.max(2, Math.ceil(output.width / 2) * 2);
+      frame.height = Math.max(2, Math.ceil(output.height / 2) * 2);
+      const ctx = context(frame);
+      const draw = () => {
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, frame.width, frame.height);
+        ctx.drawImage(output, 0, 0, frame.width, frame.height);
       };
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        rec.onerror = () => reject(Error("recording failed"));
-        rec.onstop = () => resolve(new Blob(chunks, { type: rec.mimeType }));
-        rec.start();
-        setTimeout(() => {
-          if (rec.state === "recording") rec.stop();
-        }, 4000);
-      });
-      if (id !== generation) return;
-      if (timer !== null) clearInterval(timer);
-      stream?.getTracks().forEach((t) => t.stop());
-      stream = null;
-      record = null;
-      if (!blob.size) throw Error("empty recording");
-      movieURL = URL.createObjectURL(blob);
-      video.src = movieURL;
+      draw();
+      stream = frame.captureStream(10);
+      timer = window.setInterval(draw, 100);
+      if ($("mode").value === "live") {
+        video.srcObject = stream;
+        // Start decoding while the original user gesture is still active.
+        video.play().catch(() => {});
+      } else {
+        const mime = [
+          "video/mp4;codecs=avc1.42E01E",
+          "video/mp4",
+          "video/webm;codecs=vp8",
+          "video/webm",
+        ].find((m) => globalThis.MediaRecorder?.isTypeSupported(m));
+        if (!mime) throw Error("unsupported");
+        const rec = new MediaRecorder(stream, {
+          mimeType: mime,
+          videoBitsPerSecond: 1500000,
+        });
+        record = rec;
+        const chunks: Blob[] = [];
+        rec.ondataavailable = (e) => {
+          if (e.data.size) chunks.push(e.data);
+        };
+        const blob = await new Promise<Blob>((resolve, reject) => {
+          rec.onerror = () => reject(Error("recording failed"));
+          rec.onstop = () => resolve(new Blob(chunks, { type: rec.mimeType }));
+          rec.start();
+          setTimeout(() => {
+            if (rec.state === "recording") rec.stop();
+          }, 4000);
+        });
+        if (id !== generation) return;
+        if (timer !== null) clearInterval(timer);
+        stream?.getTracks().forEach((t) => t.stop());
+        stream = null;
+        record = null;
+        if (!blob.size) throw Error("empty recording");
+        movieURL = URL.createObjectURL(blob);
+        video.src = movieURL;
+        video.load();
+      }
+    }
+    // Live streams can also need a moment before PiP becomes available.
+    await new Promise<void>((resolve, reject) => {
+      if (video.readyState >= 2) {
+        resolve();
+        return;
+      }
+      const onReady = () => {
+        clearTimeout(timeout);
+        resolve();
+      };
+      const timeout = setTimeout(() => {
+        video.removeEventListener("loadeddata", onReady);
+        reject(Error("frame timeout"));
+      }, 8000);
+      video.addEventListener("loadeddata", onReady, { once: true });
+    });
+    if (id !== generation) return;
+    if (pagedMovie) {
+      video.pause();
+      video.currentTime = pageTime(page);
       await new Promise<void>((resolve, reject) => {
-        if (video.readyState >= 2) {
+        if (!video.seeking) {
           resolve();
           return;
         }
-        const onReady = () => {
+        const done = () => {
           clearTimeout(timeout);
           resolve();
         };
         const timeout = setTimeout(() => {
-          video.removeEventListener("loadeddata", onReady);
-          reject(Error("frame timeout"));
+          video.removeEventListener("seeked", done);
+          reject(Error("seek timeout"));
         }, 8000);
-        video.addEventListener("loadeddata", onReady, { once: true });
-        video.load();
+        video.addEventListener("seeked", done, { once: true });
       });
+      if (id !== generation) return;
     }
-    if (id !== generation) return;
     video.hidden = false;
     output.hidden = true;
     ready = true;
-    status("ready");
   } catch {
     if (id === generation) stopPlayback("unsupported");
   } finally {
@@ -571,35 +658,75 @@ $("prepare").onclick = async () => {
       controls();
     }
   }
-};
-/** Start directly inside the user's click to preserve Safari activation. */
-$("start").onclick = () => {
-  if (!ready) return;
-  const id = generation;
+  if (id === generation && ready) openPiP(true);
+}
+function actualPiP() {
+  return (
+    video.webkitPresentationMode === "picture-in-picture" ||
+    document.pictureInPictureElement === video
+  );
+}
+/** Try after preparation; a browser may still require a fresh user gesture. */
+function openPiP(automatic: boolean) {
+  if (!ready || opening || inPiP) return;
+  const id = generation,
+    attempt = ++openingAttempt;
+  opening = true;
+  status("opening");
+  controls();
+  const current = () => id === generation && attempt === openingAttempt;
+  const rejected = () => {
+    if (!current() || !opening) return;
+    if (actualPiP()) {
+      pipChanged();
+      return;
+    }
+    finishOpening();
+    video.pause();
+    // Keep the prepared video so a fresh tap can retry without recording again.
+    status(automatic ? "retry" : "failed");
+    controls();
+  };
+  openingTimeout = window.setTimeout(rejected, 3000);
   try {
-    video.play().catch(() => {
-      if (id === generation) stopPlayback("failed");
-    });
-    if (
+    const safari =
       video.webkitSupportsPresentationMode?.("picture-in-picture") &&
-      video.webkitSetPresentationMode
-    )
-      video.webkitSetPresentationMode("picture-in-picture");
-    else if (video.requestPictureInPicture)
-      video.requestPictureInPicture().catch(() => {
-        if (id === generation) stopPlayback("failed");
-      });
-    else stopPlayback("unsupported");
+      video.webkitSetPresentationMode;
+    if (!safari && !video.requestPictureInPicture) {
+      stopPlayback("unsupported");
+      return;
+    }
+    video.play().catch(rejected);
+    if (safari) {
+      video.webkitSetPresentationMode?.("picture-in-picture");
+      if (actualPiP()) pipChanged();
+    } else {
+      video.requestPictureInPicture().then(() => {
+        if (current() && actualPiP()) pipChanged();
+        else if (!ready && document.pictureInPictureElement === video)
+          document.exitPictureInPicture().catch(() => {});
+      }, rejected);
+    }
   } catch {
-    stopPlayback("failed");
+    rejected();
   }
+}
+$("start").onclick = () => {
+  if (ready) openPiP(false);
+  else if (!preparing && images.length) void prepareAndOpen();
 };
 function pipChanged() {
-  inPiP =
-    video.webkitPresentationMode === "picture-in-picture" ||
-    document.pictureInPictureElement === video;
-  if (inPiP) status("active");
-  else if (ready) status("ready");
+  if (!ready) return;
+  inPiP = actualPiP();
+  if (inPiP) {
+    finishOpening();
+    if (pagedMovie) video.pause();
+    status(
+      !pagedMovie && $("mode").value === "record" && flatten(images).length > 1
+        ? "pageUnsupported"
+        : "active",
+    );
+  } else if (!opening) status("ready");
   controls();
 }
 for (const e of [
@@ -608,6 +735,20 @@ for (const e of [
   "leavepictureinpicture",
 ])
   video.addEventListener(e, pipChanged);
+/** Native skip controls seek the same fixed-size video while it is paused. */
+video.addEventListener("seeked", () => {
+  if (!ready || !pagedMovie || !Number.isFinite(video.currentTime)) return;
+  page = timePage(video.currentTime, flatten(images).length);
+  // At the OS seek limits, return to the center so the next opposite skip
+  // still moves exactly one page.
+  if (video.currentTime === 0 || video.currentTime >= video.duration)
+    video.currentTime = pageTime(page);
+  renderOutput();
+  controls();
+});
+video.addEventListener("play", () => {
+  if (ready && pagedMovie && inPiP) video.pause();
+});
 $("stop").onclick = () => stopPlayback("stopped");
 $("language").onclick = () => {
   lang = lang === "ja" ? "en" : "ja";
