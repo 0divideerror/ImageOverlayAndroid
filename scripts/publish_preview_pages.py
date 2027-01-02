@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 import shutil
 
+from generate_release_notes import version_key
+
 
 def digest(path):
     """Compute the SHA-256 of an APK without loading it into memory."""
@@ -52,7 +54,10 @@ def mirror(artifact, site):
     stable = json.loads((site / "latest.json").read_text(encoding="utf-8"))
     old_name = preview_name(old)
     old_code = version_code(old)
-    if code <= version_code(stable) or code < old_code:
+    base = version_key(info["versionName"].removesuffix("-preview"))
+    if (base <= version_key(stable["versionName"])
+            or base < version_key(old["versionName"].removesuffix("-preview"))
+            or code <= version_code(stable) or code < old_code):
         raise ValueError("Preview cannot replace a newer publication")
     pages = [site / "index.html", site / "en/index.html"]
     updated = []

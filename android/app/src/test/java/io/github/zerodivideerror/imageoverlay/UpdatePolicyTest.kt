@@ -11,10 +11,11 @@ class UpdatePolicyTest {
     private fun release(
         channel: UpdateChannel,
         code: Long,
+        base: String = "1.7.0",
     ) = UpdatePolicy.validate(
         channel,
         code,
-        if (channel == UpdateChannel.STABLE) "1.7.0" else "1.7.0-preview",
+        if (channel == UpdateChannel.STABLE) base else "$base-preview",
         "ImageOverlay-1.7.0.apk",
         "a".repeat(64),
         "更新",
@@ -25,28 +26,44 @@ class UpdatePolicyTest {
     @Test
     fun `preview disabled requests only stable and ignores preview releases`() {
         val stable = release(UpdateChannel.STABLE, 20)
-        val preview = release(UpdateChannel.PREVIEW, 30)
+        val preview = release(UpdateChannel.PREVIEW, 30, "1.7.1")
         assertEquals(listOf(UpdateChannel.STABLE), UpdatePolicy.channels(false))
-        assertEquals(stable, UpdatePolicy.newest(10, false, listOf(stable, preview)))
+        assertEquals(stable, UpdatePolicy.newest(10, "1.6.0", false, listOf(stable, preview)))
     }
 
-    /** Enabling preview selects the newest code, not a lexicographic version name. */
+    /** Stable wins over its own preview even if the preview has a higher installation code. */
     @Test
-    fun `preview enabled selects the highest newer version code`() {
-        val stable = release(UpdateChannel.STABLE, 20)
-        val preview = release(UpdateChannel.PREVIEW, 30)
+    fun `formal release supersedes same version preview regardless of code`() {
+        val stable = release(UpdateChannel.STABLE, 15301, "1.8.0")
+        val preview = release(UpdateChannel.PREVIEW, 17301, "1.8.0")
         assertEquals(listOf(UpdateChannel.STABLE, UpdateChannel.PREVIEW), UpdatePolicy.channels(true))
-        assertEquals(preview, UpdatePolicy.newest(10, true, listOf(stable, preview)))
-        assertEquals(stable, UpdatePolicy.newest(10, true, listOf(stable, release(UpdateChannel.PREVIEW, 19))))
-        assertEquals(stable, UpdatePolicy.newest(10, true, listOf(stable, release(UpdateChannel.PREVIEW, 20))))
+        assertEquals(stable, UpdatePolicy.newest(10, "1.7.0", true, listOf(stable, preview)))
+        assertNull(UpdatePolicy.newest(15301, "1.8.0", true, listOf(stable, preview)))
+        assertNull(UpdatePolicy.newest(17301, "1.8.0-preview", true, listOf(stable, preview)))
+        assertEquals(stable, UpdatePolicy.newest(15000, "1.8.0-preview", false, listOf(stable, preview)))
     }
 
-    /** A preview user who opts out is not offered an older or equal stable build. */
+    /** A later preview is selected by numeric version, with codes only breaking ties. */
     @Test
-    fun `installed version is never downgraded or offered again`() {
-        assertNull(UpdatePolicy.newest(20, false, listOf(release(UpdateChannel.STABLE, 19))))
-        assertNull(UpdatePolicy.newest(20, true, listOf(release(UpdateChannel.PREVIEW, 20))))
-        assertEquals(release(UpdateChannel.STABLE, 21), UpdatePolicy.newest(20, false, listOf(release(UpdateChannel.STABLE, 21))))
+    fun `numeric precedence selects next version rather than highest code`() {
+        val stable = release(UpdateChannel.STABLE, 20, "1.9.0")
+        val preview = release(UpdateChannel.PREVIEW, 30, "1.10.0")
+        assertEquals(preview, UpdatePolicy.newest(10, "1.8.0", true, listOf(stable, preview)))
+        assertEquals(preview, UpdatePolicy.newest(29, "1.10.0-preview", true, listOf(stable, preview)))
+        assertNull(UpdatePolicy.newest(30, "1.10.0-preview", true, listOf(stable, preview)))
+        assertNull(UpdatePolicy.newest(10, "1.11.0", true, listOf(stable, preview)))
+        assertNull(UpdatePolicy.newest(40, "1.8.0", true, listOf(stable, preview)))
+    }
+
+    /** Turning preview off never offers an older semantic version or an un-installable stable APK. */
+    @Test
+    fun `preview opt out waits for newer installable stable`() {
+        val older = release(UpdateChannel.STABLE, 40, "1.7.0")
+        val newer = release(UpdateChannel.STABLE, 41, "1.8.0")
+        assertNull(UpdatePolicy.newest(30, "1.8.0-preview", false, listOf(older)))
+        assertNull(UpdatePolicy.newest(42, "1.8.0-preview", false, listOf(newer)))
+        assertEquals(newer, UpdatePolicy.newest(30, "1.8.0-preview", false, listOf(newer)))
+        assertNull(UpdatePolicy.newest(30, "1.8.0", false, listOf(newer)))
     }
 
     /** Automatic checks require opt-in and at least a full day between attempts. */
