@@ -79,7 +79,7 @@ internal class UpdateCheck(
             executor.submit {
                 val result =
                     runCatching {
-                        UpdatePolicy.newest(installed, version, UpdateMetadata.fetch(preview))
+                        UpdatePolicy.newest(installed, version, preview, UpdateMetadata.fetch(preview))
                     }
                 main.post {
                     if (ticket == generation && !activity.isFinishing && !activity.isDestroyed) complete(result)
