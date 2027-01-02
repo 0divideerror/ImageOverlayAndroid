@@ -9,6 +9,7 @@ import {
   outputSize,
 } from "./geometry.ts";
 import type { Rectangle } from "./geometry.ts";
+import { encodePages, pageTime, timePage } from "./page-video.ts";
 type SafariVideo = HTMLVideoElement & {
   webkitPresentationMode?: "inline" | "picture-in-picture" | "fullscreen";
   webkitSupportsPresentationMode?: (mode: "picture-in-picture") => boolean;
@@ -82,6 +83,7 @@ let stream: MediaStream | null = null,
   movieURL: string | null = null,
   timer: number | null = null,
   ready = false,
+  pagedMovie = false,
   opening = false,
   openingTimeout: number | null = null,
   openingAttempt = 0,
@@ -105,7 +107,7 @@ const en = {
   start: "Display",
   stop: "Stop",
   limitations:
-    "Use Safari on iPhone. Move and resize using system PiP controls. Tap Display again after changing pages.",
+    "Use Safari on iPhone. Move and resize using system PiP controls. For multi-page video, use the PiP 10-second skip buttons to change pages. If unavailable, change pages here and display again.",
   privacy: "Images are processed on your device and cleared when you reload.",
 };
 const ja: Record<string, string> = Object.fromEntries(
@@ -140,6 +142,10 @@ const messages = {
   failed: [
     "表示できませんでした。「表示」を再試行するか、方式を変えてください。",
     "Could not display. Tap Display again or try another method.",
+  ],
+  pageUnsupported: [
+    "このブラウザではPiP内ページ送りを利用できません。ページを変更して再表示してください。",
+    "PiP page navigation is unavailable. Change pages here and display again.",
   ],
   changed: [
     "表示するページが変わりました。「表示」を押してください。",
@@ -183,6 +189,8 @@ function stopPlayback(message: StatusKey = "") {
   generation++;
   finishOpening();
   ready = false;
+  pagedMovie = false;
+  video.loop = true;
   preparing = false;
   inPiP = false;
   if (timer !== null) clearInterval(timer);
@@ -384,7 +392,11 @@ function renderOutput() {
     output.height = 1;
     return;
   }
-  const p = pages[page],
+  drawPage(output, page);
+}
+/** Draw one cropped page, optionally contained in a fixed video canvas. */
+function drawPage(canvas: HTMLCanvasElement, index: number, fixed = false) {
+  const p = flatten(images)[index],
     im = images[p.image],
     img = im.img;
   const [l, t, r, b] = bounds(
@@ -395,17 +407,23 @@ function renderOutput() {
     img.naturalWidth,
     img.naturalHeight,
   );
-  [output.width, output.height] = outputSize(r - l, b - t);
-  context(output).drawImage(
+  if (!fixed) [canvas.width, canvas.height] = outputSize(r - l, b - t);
+  const ctx = context(canvas);
+  const scale = Math.min(canvas.width / (r - l), canvas.height / (b - t));
+  const w = fixed ? (r - l) * scale : canvas.width;
+  const h = fixed ? (b - t) * scale : canvas.height;
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(
     img,
     l,
     t,
     r - l,
     b - t,
-    0,
-    0,
-    output.width,
-    output.height,
+    (canvas.width - w) / 2,
+    (canvas.height - h) / 2,
+    w,
+    h,
   );
 }
 function render() {
@@ -435,18 +453,19 @@ $("overlap").oninput = () => {
   images[active].overlap = +$("overlap").value;
   edit();
 };
-$("prev").onclick = () => {
-  if (page > 0) {
-    page--;
-    edit();
-  }
-};
-$("next").onclick = () => {
-  if (page < flatten(images).length - 1) {
-    page++;
-    edit();
-  }
-};
+/** Page buttons share the prepared timeline instead of tearing down PiP. */
+function selectPage(target: number) {
+  if (target < 0 || target >= flatten(images).length || target === page) return;
+  page = target;
+  if (ready && pagedMovie) {
+    video.pause();
+    video.currentTime = pageTime(page);
+    renderOutput();
+    controls();
+  } else edit();
+}
+$("prev").onclick = () => selectPage(page - 1);
+$("next").onclick = () => selectPage(page + 1);
 $("mode").onchange = () => stopPlayback("changed");
 /** Resolve a pointer to the closest crop handle or divider, then use the initial crop for the entire gesture. */
 function point(e: PointerEvent) {
@@ -510,58 +529,86 @@ async function prepareAndOpen() {
   controls();
   status("preparing");
   try {
-    if (!output.captureStream) throw Error("unsupported");
-    // Continuous duplicate frames keep a static reference available to media pipelines.
-    const frame = document.createElement("canvas");
-    frame.width = Math.max(2, Math.ceil(output.width / 2) * 2);
-    frame.height = Math.max(2, Math.ceil(output.height / 2) * 2);
-    const ctx = context(frame);
-    const draw = () => {
-      ctx.fillStyle = "#000";
-      ctx.fillRect(0, 0, frame.width, frame.height);
-      ctx.drawImage(output, 0, 0, frame.width, frame.height);
-    };
-    draw();
-    stream = frame.captureStream(10);
-    timer = window.setInterval(draw, 100);
-    if ($("mode").value === "live") {
-      video.srcObject = stream;
-      // Start decoding while the original user gesture is still active.
-      video.play().catch(() => {});
-    } else {
-      const mime = [
-        "video/mp4;codecs=avc1.42E01E",
-        "video/mp4",
-        "video/webm;codecs=vp8",
-        "video/webm",
-      ].find((m) => globalThis.MediaRecorder?.isTypeSupported(m));
-      if (!mime) throw Error("unsupported");
-      const rec = new MediaRecorder(stream, {
-        mimeType: mime,
-        videoBitsPerSecond: 1500000,
-      });
-      record = rec;
-      const chunks: Blob[] = [];
-      rec.ondataavailable = (e) => {
-        if (e.data.size) chunks.push(e.data);
+    const total = flatten(images).length;
+    if ($("mode").value === "record" && total > 1) {
+      const frame = document.createElement("canvas");
+      frame.width = Math.max(2, Math.ceil(output.width / 2) * 2);
+      frame.height = Math.max(2, Math.ceil(output.height / 2) * 2);
+      try {
+        const blob = await encodePages(
+          frame,
+          total,
+          (index) => drawPage(frame, index, true),
+          () => id === generation,
+        );
+        if (id !== generation) return;
+        movieURL = URL.createObjectURL(blob);
+        pagedMovie = true;
+        video.loop = false;
+        video.src = movieURL;
+        video.load();
+        // Safari's tested seek workflow starts decoding before the first seek.
+        video.play().catch(() => {});
+      } catch {
+        if (id !== generation) return;
+        // Preserve the existing single-page mode when AVC encoding fails.
+        status("pageUnsupported");
+      }
+    }
+    if (!pagedMovie) {
+      if (!output.captureStream) throw Error("unsupported");
+      // Continuous duplicate frames keep a static reference available to media pipelines.
+      const frame = document.createElement("canvas");
+      frame.width = Math.max(2, Math.ceil(output.width / 2) * 2);
+      frame.height = Math.max(2, Math.ceil(output.height / 2) * 2);
+      const ctx = context(frame);
+      const draw = () => {
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, frame.width, frame.height);
+        ctx.drawImage(output, 0, 0, frame.width, frame.height);
       };
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        rec.onerror = () => reject(Error("recording failed"));
-        rec.onstop = () => resolve(new Blob(chunks, { type: rec.mimeType }));
-        rec.start();
-        setTimeout(() => {
-          if (rec.state === "recording") rec.stop();
-        }, 4000);
-      });
-      if (id !== generation) return;
-      if (timer !== null) clearInterval(timer);
-      stream?.getTracks().forEach((t) => t.stop());
-      stream = null;
-      record = null;
-      if (!blob.size) throw Error("empty recording");
-      movieURL = URL.createObjectURL(blob);
-      video.src = movieURL;
-      video.load();
+      draw();
+      stream = frame.captureStream(10);
+      timer = window.setInterval(draw, 100);
+      if ($("mode").value === "live") {
+        video.srcObject = stream;
+        // Start decoding while the original user gesture is still active.
+        video.play().catch(() => {});
+      } else {
+        const mime = [
+          "video/mp4;codecs=avc1.42E01E",
+          "video/mp4",
+          "video/webm;codecs=vp8",
+          "video/webm",
+        ].find((m) => globalThis.MediaRecorder?.isTypeSupported(m));
+        if (!mime) throw Error("unsupported");
+        const rec = new MediaRecorder(stream, {
+          mimeType: mime,
+          videoBitsPerSecond: 1500000,
+        });
+        record = rec;
+        const chunks: Blob[] = [];
+        rec.ondataavailable = (e) => {
+          if (e.data.size) chunks.push(e.data);
+        };
+        const blob = await new Promise<Blob>((resolve, reject) => {
+          rec.onerror = () => reject(Error("recording failed"));
+          rec.onstop = () => resolve(new Blob(chunks, { type: rec.mimeType }));
+          rec.start();
+          setTimeout(() => {
+            if (rec.state === "recording") rec.stop();
+          }, 4000);
+        });
+        if (id !== generation) return;
+        if (timer !== null) clearInterval(timer);
+        stream?.getTracks().forEach((t) => t.stop());
+        stream = null;
+        record = null;
+        if (!blob.size) throw Error("empty recording");
+        movieURL = URL.createObjectURL(blob);
+        video.src = movieURL;
+        video.load();
+      }
     }
     // Live streams can also need a moment before PiP becomes available.
     await new Promise<void>((resolve, reject) => {
@@ -580,6 +627,26 @@ async function prepareAndOpen() {
       video.addEventListener("loadeddata", onReady, { once: true });
     });
     if (id !== generation) return;
+    if (pagedMovie) {
+      video.pause();
+      video.currentTime = pageTime(page);
+      await new Promise<void>((resolve, reject) => {
+        if (!video.seeking) {
+          resolve();
+          return;
+        }
+        const done = () => {
+          clearTimeout(timeout);
+          resolve();
+        };
+        const timeout = setTimeout(() => {
+          video.removeEventListener("seeked", done);
+          reject(Error("seek timeout"));
+        }, 8000);
+        video.addEventListener("seeked", done, { once: true });
+      });
+      if (id !== generation) return;
+    }
     video.hidden = false;
     output.hidden = true;
     ready = true;
@@ -653,7 +720,12 @@ function pipChanged() {
   inPiP = actualPiP();
   if (inPiP) {
     finishOpening();
-    status("active");
+    if (pagedMovie) video.pause();
+    status(
+      !pagedMovie && $("mode").value === "record" && flatten(images).length > 1
+        ? "pageUnsupported"
+        : "active",
+    );
   } else if (!opening) status("ready");
   controls();
 }
@@ -663,6 +735,20 @@ for (const e of [
   "leavepictureinpicture",
 ])
   video.addEventListener(e, pipChanged);
+/** Native skip controls seek the same fixed-size video while it is paused. */
+video.addEventListener("seeked", () => {
+  if (!ready || !pagedMovie || !Number.isFinite(video.currentTime)) return;
+  page = timePage(video.currentTime, flatten(images).length);
+  // At the OS seek limits, return to the center so the next opposite skip
+  // still moves exactly one page.
+  if (video.currentTime === 0 || video.currentTime >= video.duration)
+    video.currentTime = pageTime(page);
+  renderOutput();
+  controls();
+});
+video.addEventListener("play", () => {
+  if (ready && pagedMovie && inPiP) video.pause();
+});
 $("stop").onclick = () => stopPlayback("stopped");
 $("language").onclick = () => {
   lang = lang === "ja" ? "en" : "ja";

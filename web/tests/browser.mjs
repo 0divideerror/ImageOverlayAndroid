@@ -157,6 +157,62 @@ try {
   await text("status", "PiP active");
   await page.locator("#stop").click();
   await disabled("start", false);
+  // Multi-page preparation uses a native-seek timeline where AVC is supported.
+  await page.locator("#mode").selectOption("record");
+  await page.locator("#count").fill("3");
+  const supportsAvc = await page.evaluate(async () => {
+    const canvas = document.querySelector("#output");
+    if (!globalThis.VideoEncoder) return false;
+    try {
+      return (
+        await VideoEncoder.isConfigSupported({
+          codec: "avc1.42001f",
+          width: Math.max(2, Math.ceil(canvas.width / 2) * 2),
+          height: Math.max(2, Math.ceil(canvas.height / 2) * 2),
+          bitrate: 2_000_000,
+          framerate: 2,
+          latencyMode: "realtime",
+          avc: { format: "avc" },
+        })
+      ).supported;
+    } catch {
+      return false;
+    }
+  });
+  await page.locator("#start").click();
+  if (supportsAvc) {
+    await text("status", "PiP active");
+    const source = await page.locator("#video").getAttribute("src");
+    await page.waitForFunction(() => {
+      const v = document.querySelector("#video");
+      return (
+        v.paused &&
+        Math.abs(v.duration - 30) < 0.1 &&
+        Math.abs(v.currentTime - 5) < 0.1
+      );
+    });
+    for (const [time, label] of [
+      [15, "2 / 3"],
+      [25, "3 / 3"],
+      [15, "2 / 3"],
+    ]) {
+      await page.evaluate((time) => {
+        document.querySelector("#video").currentTime = time;
+      }, time);
+      await text("page", label);
+    }
+    await page.locator("#prev").click();
+    await text("page", "1 / 3");
+    assert.equal(await page.locator("#video").getAttribute("src"), source);
+    await text("status", "PiP active");
+  } else {
+    await text(
+      "status",
+      "PiP page navigation is unavailable. Change pages here and display again.",
+    );
+  }
+  await page.locator("#stop").click();
+  await disabled("start", false);
   assert.deepEqual(errors, []);
   assert.ok(
     requests.every(
