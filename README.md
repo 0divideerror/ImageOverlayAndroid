@@ -8,12 +8,14 @@ Android用のシンプルな画像オーバーレイアプリです。攻略メ�
 
 ![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.5.2-335E55)
 ![License](https://img.shields.io/badge/license-non--commercial-blue)
 
-## Web版（開発中）
+## ダウンロード・Web版
 
-SafariのPiPで画像を表示するWeb版を同じリポジトリで開発しています。トリミング・ページ分割・複数画像に対応する初版を検証中です。公開前の開発情報は [Web版仕様](docs/web.md) を参照してください。
+- **[Android版アプリ・公式配布ページ](https://0divideerror.github.io/imageoverlay-site/)** — 署名済みAPKをダウンロードできます。
+- **[Web版を開く（iPhone Safari推奨）](https://0divideerror.github.io/imageoverlay-site/web/)** — インストール不要。画像の複数選択、トリミング、ページ分割に対応します。
+
+Web版はシステムのPiPを利用します。動画方式では10秒送り・戻しが利用できる環境で1ページずつ移動できます。操作はOS・ブラウザに依存し、Androidでは専用アプリを推奨します。詳細は [Web版仕様](docs/web.md) を参照してください。
 
 ## デモ
 
@@ -51,7 +53,7 @@ Android 15エミュレーターの実際のアプリ画面です。画像はデ�
 
 対応環境：Android 9（API 28）以降。
 
-署名済みAPKの配布方法は準備中です。現時点では一般公開していません。Google Playでの配布は行っていません。
+署名済みAPKは[公式配布ページ](https://0divideerror.github.io/imageoverlay-site/)から入手できます。Google Playでの配布は行っていません。
 
 1. APKを取得し、Android端末にインストールします。
 2. ImageOverlayを開いて空のプレビューをタップして画像を選択します。
