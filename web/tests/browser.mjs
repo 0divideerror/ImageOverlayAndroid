@@ -66,6 +66,15 @@ try {
     };
   });
   await page.goto(`http://127.0.0.1:${port}/index.html`);
+  // Platform guidance and Android download link follow the selected language.
+  assert.equal(
+    await page.locator("#platform-title").textContent(),
+    "iPhoneではSafariを推奨",
+  );
+  assert.equal(
+    await page.locator("#android-link").getAttribute("href"),
+    "https://0divideerror.github.io/imageoverlay-site/",
+  );
   const text = async (id, expected) =>
     page.waitForFunction(
       ([id, value]) => document.getElementById(id)?.textContent === value,
@@ -112,6 +121,14 @@ try {
   await text("page", "1 / 1");
   await page.locator("#language").click();
   await page.waitForFunction(() => document.documentElement.lang === "en");
+  assert.equal(
+    await page.locator("#platform-title").textContent(),
+    "Safari recommended on iPhone",
+  );
+  assert.equal(
+    await page.locator("#android-link").getAttribute("href"),
+    "https://0divideerror.github.io/imageoverlay-site/en/",
+  );
   assert.equal(await page.locator("#prepare").count(), 0);
   await disabled("start", false);
   // A single click prepares a recorded video and opens PiP.
