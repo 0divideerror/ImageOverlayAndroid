@@ -38,6 +38,33 @@ try {
   const requests = [];
   page.on("request", (r) => requests.push(r.url()));
   const port = 8123;
+  // Exercise the app lifecycle without relying on headless Chromium's native PiP window.
+  await page.addInitScript(() => {
+    let active = null;
+    window.pipTest = { attempts: 0, rejectNext: false };
+    Object.defineProperty(document, "pictureInPictureElement", {
+      get: () => active,
+      configurable: true,
+    });
+    HTMLVideoElement.prototype.requestPictureInPicture = async function () {
+      window.pipTest.attempts++;
+      if (window.pipTest.rejectNext) {
+        window.pipTest.rejectNext = false;
+        throw new DOMException(
+          "Fresh user gesture required",
+          "NotAllowedError",
+        );
+      }
+      active = this;
+      this.dispatchEvent(new Event("enterpictureinpicture"));
+      return {};
+    };
+    document.exitPictureInPicture = async () => {
+      const old = active;
+      active = null;
+      old?.dispatchEvent(new Event("leavepictureinpicture"));
+    };
+  });
   await page.goto(`http://127.0.0.1:${port}/index.html`);
   const text = async (id, expected) =>
     page.waitForFunction(
@@ -83,13 +110,53 @@ try {
   await text("page", "1 / 4");
   await page.getByRole("button", { name: "Remove image" }).last().click();
   await text("page", "1 / 1");
-  await page.locator("#mode").selectOption("live");
-  await page.locator("#prepare").click();
-  await disabled("start", false);
-  await page.locator("#stop").click();
-  await disabled("start", true);
   await page.locator("#language").click();
   await page.waitForFunction(() => document.documentElement.lang === "en");
+  assert.equal(await page.locator("#prepare").count(), 0);
+  await disabled("start", false);
+  // A single click prepares a recorded video and opens PiP.
+  await page.locator("#start").click();
+  await disabled("start", true);
+  await text("status", "PiP active");
+  assert.equal(await page.evaluate(() => window.pipTest.attempts), 1);
+  await page.locator("#stop").click();
+  await text("status", "Stopped.");
+  await disabled("start", false);
+
+  // A rejected automatic start retains the recorded Blob for a second tap.
+  await page.evaluate(() => {
+    window.pipTest.rejectNext = true;
+  });
+  await page.locator("#start").click();
+  await text("status", "Ready. Your browser requires another tap on Display.");
+  await disabled("start", false);
+  const preparedSource = await page.locator("#video").getAttribute("src");
+  assert.ok(preparedSource?.startsWith("blob:"));
+  await page.locator("#start").click();
+  await text("status", "PiP active");
+  assert.equal(
+    await page.locator("#video").getAttribute("src"),
+    preparedSource,
+  );
+  assert.equal(await page.evaluate(() => window.pipTest.attempts), 3);
+  await page.locator("#stop").click();
+
+  // Cancellation during recording cannot reopen PiP asynchronously.
+  await page.locator("#start").click();
+  await text("status", "Preparing video…");
+  await page.locator("#stop").click();
+  await text("status", "Stopped.");
+  await page.waitForTimeout(4500);
+  assert.equal(await page.evaluate(() => window.pipTest.attempts), 3);
+  assert.equal(await page.locator("#video").getAttribute("src"), null);
+  await disabled("start", false);
+
+  // Retain support for the existing experimental live mode.
+  await page.locator("#mode").selectOption("live");
+  await page.locator("#start").click();
+  await text("status", "PiP active");
+  await page.locator("#stop").click();
+  await disabled("start", false);
   assert.deepEqual(errors, []);
   assert.ok(
     requests.every(
